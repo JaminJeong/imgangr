@@ -51,7 +51,7 @@ $$d = 2R \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \text{lat}}{2}\right) + \co
   - DB Name: `imgangr_db`, Version: `1`
   - Object Stores:
     - `sessions`: 기본키 `id`, 인덱스 `date` (임장 세션 메타데이터 및 전체 경로 Point 배열 보관)
-    - `markers`: 기본키 `id`, 인덱스 `sessionId` (각 세션에 종속된 5종의 현장 마커 데이터 보관)
+    - `markers`: 기본키 `id`, 인덱스 `sessionId` (각 세션에 종속된 6종의 현장 마커 데이터 보관)
 - **트랜잭션 및 비동기 처리**:
   - `Promise` 래퍼 패턴을 적용하여 비동기 `IDBRequest` 콜백을 모던 async/await 구문으로 편리하게 제어합니다.
   - **세션 삭제 시 캐스케이딩(Cascading) 처리**: `IDBKeyRange.only(id)` 기반 인덱스 커서를 열어 세션에 속한 모든 마커를 트랜잭션 내에서 일괄 삭제합니다.
@@ -80,6 +80,7 @@ web/
 │   └── style.css       # 디자인 토큰, 레이아웃, 모달/바텀시트, 지도 커스텀 스타일
 └── js/
     ├── storage.js      # [Data Layer] IndexedDB Promise 래퍼 인터페이스
+    ├── checklist.js    # [Data Layer] 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA)
     ├── tracker.js      # [Service Layer] GPS 트래커, 필터링, Haversine 거리 계산
     ├── mapManager.js   # [Service Layer] Leaflet.js 지도 인스턴스 라이프사이클 관리
     ├── backup.js       # [Service Layer] 파일 백업/복원, 로컬 폴더 저장, Web Share 공유
@@ -107,13 +108,22 @@ web/
 #### 3) `mapManager.js` (`MapManager` 객체)
 - **책임**: Leaflet 지도 인스턴스 생성, 마커 렌더링, 폴리라인 갱신
 - **주요 메서드**:
-  - `initTrackMap(containerId, center)`: 실시간 추적용 지도 생성 및 OpenStreetMap 타일 세팅
+  - `initTrackMap(containerId, center, onMapClick)`: 실시간 추적용 지도 생성 및 OpenStreetMap 타일 세팅. `onMapClick(latlng)`은 지도를 탭했을 때 호출되어 그 좌표에 기록 추가 모달을 연다.
   - `updateTrackPosition(point, route)`: 사용자 현재 위치 마커 이동, 실시간 폴리라인 연장, 뷰 이동(`panTo`)
-  - `addTrackMarker(marker, onClick)`, `removeTrackMarker(markerId)`: 현장 마커 아이콘 생성 및 지도 추가
-  - `initDetailMap(containerId, session, markers, onMarkerClick)`: 완료된 세션 지도 렌더링, 시작(S)/종료(E) 마커, 경로 바운드 피팅(`fitBounds`)
+  - `addTrackMarker(marker, onClick)`, `removeTrackMarker(markerId)`: 현장 마커 아이콘 생성 및 지도 추가/제거
+  - `initDetailMap(containerId, session, markers, onMarkerClick, onMapClick)`: 완료된 세션 지도 렌더링, 시작(S)/종료(E) 마커, 경로 바운드 피팅(`fitBounds`). `onMapClick`으로 지도 탭 시 새 기록을 추가할 수 있다.
+  - `addDetailMarker(marker, onClick)`, `removeDetailMarker(markerId)`: 상세 지도에 마커를 동적으로 추가/제거 (지도 탭으로 기록을 추가·삭제할 때 사용)
+  - `showPendingPin(mapKind, lat, lng)` / `clearPendingPin(mapKind)`: 지도를 탭해 위치를 지정한 뒤 저장 전까지 보여주는 임시 핀(맥동 애니메이션) 표시/제거
+  - `_makeMarkerIcon(marker)`: 마커 타입별 핀 아이콘 생성. `type === 'photo'`이고 사진이 있으면 이모지 대신 **첫 번째 사진을 배경으로 하는 썸네일 핀**을 만들어 지도와 사진을 직접 연결한다.
   - `invalidateTrackMap()`: 컨테이너 크기 재계산 (뷰 전환 시 타일 깨짐 방지)
 
-#### 4) `app.js` (`State` & UI 컨트롤러)
+#### 4) `checklist.js` (`APT_CHECKLIST_SCHEMA` 배열)
+- **책임**: 🏢 단지 체크리스트 탭의 항목 정의를 데이터로 선언 (UI는 `app.js`가 이 스키마로부터 동적으로 그린다)
+- **구조**: 그룹(`key`, `title`) 배열이며, 그룹은 텍스트/선택 입력 필드 배열(`fields`) 또는 체크박스 항목 배열(`checks`) 중 하나를 가진다.
+  - `basic`(단지 기본 정보, `fields`), `exterior`/`community`/`location`/`environment`(각각 `checks`)
+- 상세 항목 구성 근거는 [사용법 가이드 – 단지 체크리스트](usage.md#단지-체크리스트) 참고.
+
+#### 5) `app.js` (`State` & UI 컨트롤러)
 - **책임**: 전역 상태 관리, 뷰 라우팅, 폼 유효성 검사, 모달 제어, DOM 렌더링
 - **전역 상태 (`State`)**:
   ```javascript
@@ -124,14 +134,16 @@ web/
     trackingPaused: false,        // 일시정지 여부
     sessionStartTime: null,       // 세션 시작 타임스탬프
     timerInterval: null,          // 경과 시간 타이머 인터벌
-    pendingMarkerLatLng: null,    // 모달을 띄운 시점의 캡처 좌표
+    pendingMarkerLatLng: null,    // 모달을 띄운 시점의 캡처 좌표(GPS 또는 지도 탭 좌표)
     currentDetailSession: null,   // 상세 뷰 대상 세션
     currentDetailMarkers: [],     // 상세 뷰 대상 마커 목록
     mediaRecorder: null,          // 오디오 레코더 인스턴스
     audioChunks: [],              // 오디오 데이터 청크
     isRecordingAudio: false,      // 녹음 진행 여부
+    markerModalMode: 'track',     // 'track' | 'detail' — 기록 추가 모달이 진행 중 임장(GPS 버튼/지도 탭)인지, 지난 기록 상세보기(지도 탭)인지 구분
   };
   ```
+- **`openMarkerModal({ mode, pos })`**: 기록 추가 모달을 여는 단일 진입점. `mode`가 `'track'`이면 현재 세션에, `'detail'`이면 상세보기 중인 세션에 마커를 추가한다. `pos`를 생략하면(추적 화면의 `+ 기록 추가` 버튼) 현재 GPS 좌표를, 지정하면(지도 탭) 그 좌표를 사용하고 임시 핀을 보여준다.
 
 ---
 
@@ -151,12 +163,18 @@ web/
   - 드래그 핸들 디자인(`.modal-handle`)과 스크롤 영역 격리.
 - **토스트 알림 (Toast System)**: 비동기 작업 결과나 사용자 경고를 상단 오버레이 토스트 형태로 노출 (`showToast(msg, type)`).
 
-### 5.3 5가지 현장 마커 탭 인터페이스
+### 5.3 6가지 현장 마커 탭 인터페이스
 1. **📝 메모 (`note`)**: 텍스트 빠른 입력
-2. **📸 사진 (`photo`)**: 다중 이미지 파일 프리뷰 및 DataURL 변환
+2. **📸 사진 (`photo`)**: 다중 이미지 파일 프리뷰 및 DataURL 변환. 저장 시 지도 핀 자체가 사진 썸네일로 렌더링되어 위치와 이미지를 직접 연결한다 (`MapManager._makeMarkerIcon`).
 3. **🏠 매물 (`apt`)**: 단지명, 동, 층, 평형, 매매가, 전세가, 방향, 특이사항 입력 폼
-4. **⭐ 평가 (`rate`)**: 교통, 학군, 편의시설, 소음, 주차, 일조량, 조망 7대 항목 5점 척도 슬라이더
-5. **🎙️ 음성 (`voice`)**: 원터치 녹음 시작/중지 및 녹음 시간 카운터, 오디오 재생 프리뷰
+4. **🏢 단지체크 (`checklist`)**: `checklist.js`의 `APT_CHECKLIST_SCHEMA`로부터 동적으로 렌더링되는 폼(`renderChecklistForm()`). 기본정보 입력 필드 + 4개 항목군 체크박스(총 17개) + 자유 메모로 구성.
+5. **⭐ 평가 (`rate`)**: 교통, 학군, 편의시설, 소음, 주차, 일조량, 조망 7대 항목 5점 척도 슬라이더
+6. **🎙️ 음성 (`voice`)**: 원터치 녹음 시작/중지 및 녹음 시간 카운터, 오디오 재생 프리뷰
+
+### 5.4 지도 탭으로 위치 지정 (Tap-to-Pin)
+- 추적 지도(`#track-map`)와 상세보기 지도(`#detail-map`) 모두 Leaflet의 `map.on('click', ...)`으로 탭 좌표를 받아 기록 추가 모달을 연다. 마커 아이콘에는 `bubblingMouseEvents: false`를 지정해, 기존 마커를 탭했을 때 지도 클릭 이벤트가 중복 발생하지 않도록 한다.
+- 좌표가 지정되면 `MapManager.showPendingPin()`이 맥동 애니메이션(`.map-pending-pin`, 기존 `.btn-record.recording`과 동일한 `@keyframes pulse` 재사용)의 임시 핀을 그려 저장 전 위치를 시각적으로 확인시켜 준다. 모달을 닫거나 저장하면 `clearPendingPin()`으로 제거된다.
+- 상세보기 지도에서 탭하면 `openMarkerModal({ mode: 'detail', pos })`가 호출되어, 이미 종료된 세션에도 새 마커를 추가할 수 있다. 저장된 마커는 `MapManager.addDetailMarker()`로 지도에, 삭제 시 `removeDetailMarker()`로 지도에서 제거된다.
 
 ---
 

@@ -14,18 +14,21 @@ const MapManager = {
   userMarker: null,
   detailPolyline: null,
   detailMarkers: [],
+  trackPendingMarker: null,
+  detailPendingMarker: null,
 
   MARKER_ICONS: {
-    note:  { emoji: '📝', color: '#F59E0B', label: '메모' },
-    photo: { emoji: '📸', color: '#3B82F6', label: '사진' },
-    apt:   { emoji: '🏠', color: '#10B981', label: '매물' },
-    rate:  { emoji: '⭐', color: '#8B5CF6', label: '평가' },
-    voice: { emoji: '🎙️', color: '#EF4444', label: '음성' },
+    note:      { emoji: '📝', color: '#F59E0B', label: '메모' },
+    photo:     { emoji: '📸', color: '#3B82F6', label: '사진' },
+    apt:       { emoji: '🏠', color: '#10B981', label: '매물' },
+    checklist: { emoji: '🏢', color: '#0EA5E9', label: '단지체크' },
+    rate:      { emoji: '⭐', color: '#8B5CF6', label: '평가' },
+    voice:     { emoji: '🎙️', color: '#EF4444', label: '음성' },
   },
 
   // ── 추적 지도 ──────────────────────────────────────────────
 
-  initTrackMap(containerId, center) {
+  initTrackMap(containerId, center, onMapClick) {
     if (this.trackMap) {
       this.trackMap.remove();
       this.trackMap = null;
@@ -33,6 +36,7 @@ const MapManager = {
     this.trackPolyline = null;
     this.trackMarkers = [];
     this.userMarker = null;
+    this.trackPendingMarker = null;
 
     this.trackMap = this._createMap(containerId);
 
@@ -41,6 +45,10 @@ const MapManager = {
     }
 
     this.trackPolyline = L.polyline([], ROUTE_LINE_STYLE).addTo(this.trackMap);
+
+    if (onMapClick) {
+      this.trackMap.on('click', (e) => onMapClick(e.latlng));
+    }
 
     return this.trackMap;
   },
@@ -64,8 +72,8 @@ const MapManager = {
 
   addTrackMarker(marker, onClick) {
     if (!this.trackMap) return;
-    const icon = this._makeMarkerIcon(marker.type);
-    const m = L.marker([marker.lat, marker.lng], { icon })
+    const icon = this._makeMarkerIcon(marker);
+    const m = L.marker([marker.lat, marker.lng], { icon, bubblingMouseEvents: false })
       .addTo(this.trackMap)
       .on('click', () => onClick(marker));
     this.trackMarkers.push({ id: marker.id, leafletMarker: m });
@@ -83,16 +91,47 @@ const MapManager = {
     if (this.trackMap) setTimeout(() => this.trackMap.invalidateSize(), 100);
   },
 
+  // ── 지도 탭 시 임시 핀 표시 (기록 저장 전 위치 확인용) ────────
+
+  showPendingPin(mapKind, lat, lng) {
+    const map = mapKind === 'detail' ? this.detailMap : this.trackMap;
+    if (!map) return;
+    this.clearPendingPin(mapKind);
+    const icon = this._createDivIcon('<div class="map-pending-pin"></div>', 22);
+    const marker = L.marker([lat, lng], { icon, interactive: false }).addTo(map);
+    if (mapKind === 'detail') this.detailPendingMarker = marker;
+    else this.trackPendingMarker = marker;
+  },
+
+  clearPendingPin(mapKind) {
+    if (mapKind === 'detail') {
+      if (this.detailPendingMarker) {
+        this.detailMap.removeLayer(this.detailPendingMarker);
+        this.detailPendingMarker = null;
+      }
+    } else {
+      if (this.trackPendingMarker) {
+        this.trackMap.removeLayer(this.trackPendingMarker);
+        this.trackPendingMarker = null;
+      }
+    }
+  },
+
   // ── 상세보기 지도 ──────────────────────────────────────────
 
-  initDetailMap(containerId, session, markers, onMarkerClick) {
+  initDetailMap(containerId, session, markers, onMarkerClick, onMapClick) {
     if (this.detailMap) {
       this.detailMap.remove();
       this.detailMap = null;
     }
     this.detailMarkers = [];
+    this.detailPendingMarker = null;
 
     this.detailMap = this._createMap(containerId);
+
+    if (onMapClick) {
+      this.detailMap.on('click', (e) => onMapClick(e.latlng));
+    }
 
     // 경로 그리기
     if (session.route && session.route.length > 0) {
@@ -113,15 +152,26 @@ const MapManager = {
     }
 
     // 마커 그리기
-    markers.forEach((marker) => {
-      const icon = this._makeMarkerIcon(marker.type);
-      const m = L.marker([marker.lat, marker.lng], { icon })
-        .addTo(this.detailMap)
-        .on('click', () => onMarkerClick(marker));
-      this.detailMarkers.push({ id: marker.id, leafletMarker: m });
-    });
+    markers.forEach((marker) => this.addDetailMarker(marker, onMarkerClick));
 
     setTimeout(() => this.detailMap.invalidateSize(), 200);
+  },
+
+  addDetailMarker(marker, onClick) {
+    if (!this.detailMap) return;
+    const icon = this._makeMarkerIcon(marker);
+    const m = L.marker([marker.lat, marker.lng], { icon, bubblingMouseEvents: false })
+      .addTo(this.detailMap)
+      .on('click', () => onClick(marker));
+    this.detailMarkers.push({ id: marker.id, leafletMarker: m });
+  },
+
+  removeDetailMarker(markerId) {
+    const idx = this.detailMarkers.findIndex((m) => m.id === markerId);
+    if (idx !== -1) {
+      this.detailMap.removeLayer(this.detailMarkers[idx].leafletMarker);
+      this.detailMarkers.splice(idx, 1);
+    }
   },
 
   panDetailTo(lat, lng) {
@@ -145,8 +195,20 @@ const MapManager = {
     });
   },
 
-  _makeMarkerIcon(type) {
-    const cfg = this.MARKER_ICONS[type] || this.MARKER_ICONS.note;
+  _makeMarkerIcon(marker) {
+    const cfg = this.MARKER_ICONS[marker.type] || this.MARKER_ICONS.note;
+
+    // 사진 기록은 실제 사진을 지도 핀으로 보여줘서 위치와 사진을 바로 연결한다.
+    if (marker.type === 'photo' && marker.photos && marker.photos[0]) {
+      return L.divIcon({
+        html: `<div class="map-marker-pin map-marker-photo" style="background-image:url('${marker.photos[0]}')"></div>`,
+        className: '',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+        popupAnchor: [0, -20],
+      });
+    }
+
     return L.divIcon({
       html: `<div class="map-marker-pin" style="background:${cfg.color}">${cfg.emoji}</div>`,
       className: '',

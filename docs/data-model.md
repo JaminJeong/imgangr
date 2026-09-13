@@ -13,7 +13,7 @@
 | Object Store | Primary Key | Indexes | 설명 |
 |--------------|-------------|---------|------|
 | `sessions` | `id` (String) | `date` | 구 단위 임장 세션 마스터 및 GPS 동선 좌표 배열 |
-| `markers` | `id` (String) | `sessionId` | 세션에 종속된 5종의 현장 기록 (메모/사진/매물/평가/음성) |
+| `markers` | `id` (String) | `sessionId` | 세션에 종속된 6종의 현장 기록 (메모/사진/매물/단지체크리스트/평가/음성) |
 
 ### 1.2 브라우저별 저장 용량(Storage Quota) 한도
 
@@ -71,7 +71,7 @@ interface Point {
 interface BaseMarker {
   id: string;             // 고유 식별자 ("marker_<timestamp>")
   sessionId: string;      // 소속 세션 ID (외래키, sessions.id 참조)
-  type: 'note' | 'photo' | 'apt' | 'rate' | 'voice';
+  type: 'note' | 'photo' | 'apt' | 'checklist' | 'rate' | 'voice';
   lat: number;            // 기록 시점의 위도
   lng: number;            // 기록 시점의 경도
   timestamp: number;      // 기록 생성 시각 (Unix Timestamp, ms)
@@ -114,7 +114,32 @@ interface AptMarker extends BaseMarker {
 }
 ```
 
-#### 4) `rate` (현장 평가)
+#### 4) `checklist` (단지 체크리스트)
+
+개별 매물이 아닌 **단지 전체**를 대상으로 하는 체크리스트입니다. 항목 스키마는 `web/js/checklist.js`의 `APT_CHECKLIST_SCHEMA`에 정의되어 있으며, 그룹(`basic`/`exterior`/`community`/`location`/`environment`)과 각 그룹의 필드(`fields`) 또는 체크 항목(`checks`)으로 구성됩니다.
+
+```typescript
+interface ChecklistMarker extends BaseMarker {
+  type: 'checklist';
+  checklist: {
+    info: {                 // 'basic' 그룹의 텍스트/선택 입력값 (입력한 필드만 키로 존재)
+      households?: string;  // 총 세대수 (e.g. "1,200세대")
+      builtYear?: string;   // 준공연도 (e.g. "2015년")
+      far?: string;         // 용적률 / 건폐율 (e.g. "250% / 20%")
+      heating?: string;     // 난방 방식 ("개별난방" | "지역난방" | "중앙난방")
+      parking?: string;     // 세대당 주차대수 (e.g. "1.2대")
+    };
+    checks: {
+      // "<groupKey>.<itemKey>": boolean 형태로 스키마의 모든 체크 항목이 항상 채워짐 (총 17개)
+      // groupKey: 'exterior' | 'community' | 'location' | 'environment'
+      [key: string]: boolean;
+    };
+  };
+  checklistMemo: string;     // 체크리스트 관련 자유 메모 (관리사무소 안내, 특이 발견사항 등)
+}
+```
+
+#### 5) `rate` (현장 평가)
 ```typescript
 interface RateMarker extends BaseMarker {
   type: 'rate';
@@ -131,7 +156,7 @@ interface RateMarker extends BaseMarker {
 }
 ```
 
-#### 5) `voice` (음성 메모)
+#### 6) `voice` (음성 메모)
 ```typescript
 interface VoiceMarker extends BaseMarker {
   type: 'voice';
@@ -159,12 +184,15 @@ interface VoiceMarker extends BaseMarker {
 │                       Marker (마커)                         │
 │  - id (PK)                                                  │
 │  - sessionId (FK -> Session.id)                             │
-│  - type: 'note' | 'photo' | 'apt' | 'rate' | 'voice'        │
+│  - type: 'note' | 'photo' | 'apt' | 'checklist'              │
+│          | 'rate' | 'voice'                                  │
 │  - lat, lng, timestamp                                      │
 │  - [type-specific payload]:                                 │
 │      ├── text (note)                                        │
 │      ├── photos[], caption (photo)                          │
 │      ├── aptData { complexName, dong, price... } (apt)      │
+│      ├── checklist { info{}, checks{} },                    │
+│      │   checklistMemo (checklist)                           │
 │      ├── ratings { transport, school... }, rateNote (rate)  │
 │      └── audioDataUrl (voice)                               │
 └─────────────────────────────────────────────────────────────┘

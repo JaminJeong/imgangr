@@ -21,6 +21,7 @@ const State = {
   photoDataUrls: [],
   savedAudioBlob: null,
   markerModalMode: 'track', // 'track' | 'detail' — 기록 추가가 진행 중 임장인지, 지난 기록 상세보기인지
+  cadastralOn: { track: false, detail: false }, // 지적편집도 토글 상태 (지도별로 별도 관리)
 };
 
 const MARKER_APT_FIELD_IDS = [
@@ -78,6 +79,32 @@ function renderChecklistForm() {
         ${checksHtml}
       </div>`;
   }).join('');
+}
+
+// ── 지적편집도 토글 (네이버/카카오 지도의 지적편집도 버튼과 동일한 기능) ──
+
+function toggleCadastralLayer(mapKind) {
+  const apiKey = Config.getVworldApiKey();
+  if (!apiKey) {
+    showToast('지적편집도를 보려면 설정에서 브이월드 API 키를 먼저 등록해주세요.', 'warning');
+    openSettingsModal();
+    return;
+  }
+
+  const next = !State.cadastralOn[mapKind];
+  State.cadastralOn[mapKind] = next;
+  MapManager.setCadastralVisible(mapKind, next, apiKey);
+
+  const btnId = mapKind === 'detail' ? 'btn-toggle-cadastral-detail' : 'btn-toggle-cadastral-track';
+  const btn = document.getElementById(btnId);
+  if (btn) btn.classList.toggle('active', next);
+}
+
+function resetCadastralToggle(mapKind) {
+  State.cadastralOn[mapKind] = false;
+  const btnId = mapKind === 'detail' ? 'btn-toggle-cadastral-detail' : 'btn-toggle-cadastral-track';
+  const btn = document.getElementById(btnId);
+  if (btn) btn.classList.remove('active');
 }
 
 function collectChecklistData() {
@@ -236,6 +263,7 @@ function initTrackingSession(regionName, initialPos) {
   MapManager.initTrackMap('track-map', initialPos || { lat: 37.5665, lng: 126.9780 }, (latlng) => {
     openMarkerModal({ mode: 'track', pos: { lat: latlng.lat, lng: latlng.lng } });
   });
+  resetCadastralToggle('track');
 
   // 헤더 업데이트
   document.getElementById('track-region-name').textContent = regionName;
@@ -633,6 +661,7 @@ async function openDetailView(sessionId) {
       (m) => showDetailMarkerPopup(m),
       (latlng) => openMarkerModal({ mode: 'detail', pos: { lat: latlng.lat, lng: latlng.lng } })
     );
+    resetCadastralToggle('detail');
   }, 150);
 }
 
@@ -805,6 +834,21 @@ function openSettingsModal() {
   const shareSupported = Backup.isShareSupported();
   document.getElementById('btn-share-backup').hidden = !shareSupported;
   document.getElementById('share-not-supported').hidden = shareSupported;
+
+  document.getElementById('input-vworld-key').value = Config.getVworldApiKey();
+}
+
+function handleSaveVworldKey() {
+  const key = document.getElementById('input-vworld-key').value.trim();
+  if (!key) { showToast('브이월드 인증키를 입력해주세요.', 'warning'); return; }
+  Config.setVworldApiKey(key);
+  showToast('브이월드 API 키를 저장했습니다.', 'success');
+}
+
+function handleClearVworldKey() {
+  Config.setVworldApiKey('');
+  document.getElementById('input-vworld-key').value = '';
+  showToast('브이월드 API 키를 삭제했습니다.', 'info');
 }
 
 function closeSettingsModal() {
@@ -950,6 +994,10 @@ function bindEvents() {
   document.getElementById('btn-pause').addEventListener('click', togglePause);
   document.getElementById('btn-end-session').addEventListener('click', confirmEndSession);
 
+  // 지적편집도 토글
+  document.getElementById('btn-toggle-cadastral-track').addEventListener('click', () => toggleCadastralLayer('track'));
+  document.getElementById('btn-toggle-cadastral-detail').addEventListener('click', () => toggleCadastralLayer('detail'));
+
   // 임장 종료 모달
   document.getElementById('btn-cancel-end').addEventListener('click', cancelEndSession);
   document.getElementById('btn-confirm-end').addEventListener('click', endSession);
@@ -997,6 +1045,8 @@ function bindEvents() {
   // 설정 · 백업/공유
   document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
   document.getElementById('btn-close-settings').addEventListener('click', closeSettingsModal);
+  document.getElementById('btn-save-vworld-key').addEventListener('click', handleSaveVworldKey);
+  document.getElementById('btn-clear-vworld-key').addEventListener('click', handleClearVworldKey);
   document.getElementById('btn-export-json').addEventListener('click', handleExportJson);
   document.getElementById('btn-export-folder').addEventListener('click', handleExportToFolder);
   document.getElementById('btn-share-backup').addEventListener('click', handleShareBackup);

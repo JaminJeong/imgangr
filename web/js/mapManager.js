@@ -6,6 +6,12 @@ const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_TILE_MAX_ZOOM = 19;
 const ROUTE_LINE_STYLE = { color: '#3B82F6', weight: 4, opacity: 0.85 };
 
+// 지적편집도 (브이월드 WMS). 네이버/카카오 지도의 "지적편집도" 토글과 동일한 레이어.
+// 사용하려면 브이월드에서 발급받은 API 키가 필요하다 (설정 모달에서 등록).
+const VWORLD_WMS_URL = 'https://api.vworld.kr/req/wms';
+const CADASTRAL_LAYERS = 'lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun';
+const CADASTRAL_STYLES = 'lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun_line,lp_pa_cbnd_bubun_line';
+
 const MapManager = {
   trackMap: null,
   detailMap: null,
@@ -16,6 +22,8 @@ const MapManager = {
   detailMarkers: [],
   trackPendingMarker: null,
   detailPendingMarker: null,
+  trackCadastralLayer: null,
+  detailCadastralLayer: null,
 
   MARKER_ICONS: {
     note:      { emoji: '📝', color: '#F59E0B', label: '메모' },
@@ -37,6 +45,7 @@ const MapManager = {
     this.trackMarkers = [];
     this.userMarker = null;
     this.trackPendingMarker = null;
+    this.trackCadastralLayer = null;
 
     this.trackMap = this._createMap(containerId);
 
@@ -117,6 +126,36 @@ const MapManager = {
     }
   },
 
+  // ── 지적편집도 토글 (브이월드 WMS) ─────────────────────────
+
+  setCadastralVisible(mapKind, visible, apiKey) {
+    const map = mapKind === 'detail' ? this.detailMap : this.trackMap;
+    const layerProp = mapKind === 'detail' ? 'detailCadastralLayer' : 'trackCadastralLayer';
+    if (!map) return;
+
+    if (!visible) {
+      if (this[layerProp]) {
+        map.removeLayer(this[layerProp]);
+        this[layerProp] = null;
+      }
+      return;
+    }
+
+    if (this[layerProp]) return; // 이미 표시 중
+
+    this[layerProp] = L.tileLayer.wms(VWORLD_WMS_URL, {
+      version: '1.3.0',
+      layers: CADASTRAL_LAYERS,
+      styles: CADASTRAL_STYLES,
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.75,
+      maxZoom: 22,
+      maxNativeZoom: 19,
+      key: apiKey,
+    }).addTo(map);
+  },
+
   // ── 상세보기 지도 ──────────────────────────────────────────
 
   initDetailMap(containerId, session, markers, onMarkerClick, onMapClick) {
@@ -126,6 +165,7 @@ const MapManager = {
     }
     this.detailMarkers = [];
     this.detailPendingMarker = null;
+    this.detailCadastralLayer = null;
 
     this.detailMap = this._createMap(containerId);
 

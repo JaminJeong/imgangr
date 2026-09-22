@@ -266,6 +266,29 @@ body {
   z-index: 400;
 }
 
+/* ── 지도 레이어 토글 버튼 (지적편집도 등) ─────────────────── */
+.btn-map-layer {
+  position: absolute;
+  top: 10px; right: 10px;
+  z-index: 400;
+  background: white;
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  white-space: nowrap;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.btn-map-layer.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
 .track-controls {
   background: var(--card);
   border-top: 1px solid var(--border);
@@ -532,6 +555,7 @@ body {
 .sync-hint code {
   background: var(--bg); padding: 1px 5px; border-radius: 4px;
 }
+.sync-hint a { color: var(--primary); font-weight: 600; }
 .sync-btn-row {
   display: flex; gap: 8px; margin-top: 8px;
 }

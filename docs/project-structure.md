@@ -39,6 +39,7 @@ imgangr/
 │   ├── backend.md              # 백엔드 & 인프라 기술 명세서
 │   ├── backup-and-deploy.md    # 배포 및 데이터 백업/공유 가이드
 │   ├── mobile-ui-plan.md       # 모바일 UI 개선 기획서
+│   ├── price-data-sources.md   # 아파트 실거래가·호가·주택 통계 데이터 소스 조사
 │   ├── glossary.md             # 비전공자를 위한 용어 설명서
 │   └── project-structure.md    # 프로젝트 구조 (본 문서)
 │
@@ -90,5 +91,6 @@ imgangr/
 | [`backend.md`](backend.md) | 현재의 Nginx/Docker 서빙 구조 분석, HTTPS 배포 가이드, v2 클라우드 백엔드 설계 |
 | [`backup-and-deploy.md`](backup-and-deploy.md) | GitHub Pages 배포 방법, 파일 백업/복원, 로컬 폴더 저장, 메일 등으로 공유 |
 | [`mobile-ui-plan.md`](mobile-ui-plan.md) | 데스크톱 프레임 처리, Safe Area(노치/홈 인디케이터) 대응 등 모바일 UI 개선 내역 |
+| [`price-data-sources.md`](price-data-sources.md) | 실거래가·단지 기본정보·공시가격·주택 통계 공식 API 및 호가(매물가) 관련 유료/비공식 서비스 조사 |
 | [`glossary.md`](glossary.md) | 비전공자/입문자를 위한 프론트엔드 & 백엔드 핵심 용어 설명 및 일상 비유 |
 | [`project-structure.md`](project-structure.md) | 저장소 전체 파일/폴더 트리 및 구성 요소별 책임 명세 (본 문서) |

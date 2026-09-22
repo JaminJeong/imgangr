@@ -20,6 +20,7 @@
 | **코어 언어** | HTML5, CSS3, JavaScript | ES2020+ (Vanilla) | 표준 웹 플랫폼 지원, 무빌드 가벼운 런타임 |
 | **지도 엔진** | Leaflet.js | v1.9.4 (CDN) | 오픈소스 경량 웹 지도 렌더링, 모바일 터치 최적화 |
 | **지도 타일** | OpenStreetMap (OSM) | Standard Tile Layer | 무료 오픈소스 지도 타일 서빙 |
+| **지적편집도** | 브이월드(V-World) WMS | 1.3.0 (사용자 발급 API 키 필요) | 토지 경계·지목 오버레이, 네이버/카카오 지도 스타일 토글 |
 | **로컬 데이터베이스**| IndexedDB API | Browser Native | 대용량 세션 경로, 마커 데이터, 미디어 Base64 저장 |
 | **위치 추적** | Geolocation API | Browser Native | 실시간 GPS 이동 경로 트래킹 |
 | **미디어 레코딩** | MediaDevices & MediaRecorder API | Browser Native | 현장 음성 녹음 (audio/webm) |
@@ -80,6 +81,7 @@ web/
 │   └── style.css       # 디자인 토큰, 레이아웃, 모달/바텀시트, 지도 커스텀 스타일
 └── js/
     ├── storage.js      # [Data Layer] IndexedDB Promise 래퍼 인터페이스
+    ├── config.js       # [Data Layer] 브이월드 API 키 등 localStorage 기반 로컬 설정
     ├── checklist.js    # [Data Layer] 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA)
     ├── tracker.js      # [Service Layer] GPS 트래커, 필터링, Haversine 거리 계산
     ├── mapManager.js   # [Service Layer] Leaflet.js 지도 인스턴스 라이프사이클 관리
@@ -115,6 +117,7 @@ web/
   - `addDetailMarker(marker, onClick)`, `removeDetailMarker(markerId)`: 상세 지도에 마커를 동적으로 추가/제거 (지도 탭으로 기록을 추가·삭제할 때 사용)
   - `showPendingPin(mapKind, lat, lng)` / `clearPendingPin(mapKind)`: 지도를 탭해 위치를 지정한 뒤 저장 전까지 보여주는 임시 핀(맥동 애니메이션) 표시/제거
   - `_makeMarkerIcon(marker)`: 마커 타입별 핀 아이콘 생성. `type === 'photo'`이고 사진이 있으면 이모지 대신 **첫 번째 사진을 배경으로 하는 썸네일 핀**을 만들어 지도와 사진을 직접 연결한다.
+  - `setCadastralVisible(mapKind, visible, apiKey)`: 브이월드 WMS(`lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun`) 지적편집도 레이어를 `L.tileLayer.wms()`로 추가/제거. 별도 화면 없이 기존 지도 위에 오버레이하는 방식이라 네이버/카카오 지도의 지적편집도 토글과 동일하게 동작한다.
   - `invalidateTrackMap()`: 컨테이너 크기 재계산 (뷰 전환 시 타일 깨짐 방지)
 
 #### 4) `checklist.js` (`APT_CHECKLIST_SCHEMA` 배열)

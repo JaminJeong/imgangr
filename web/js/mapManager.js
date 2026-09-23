@@ -36,6 +36,12 @@ const MapManager = {
 
   // ── 추적 지도 ──────────────────────────────────────────────
 
+  /**
+   * 추적 지도 초기화
+   * @param {string} containerId - 지도 컨테이너 ID
+   * @param {object} center - 중심 좌표 {lat, lng}
+   * @param {function} onMapClick - 지도 클릭 이벤트 핸들러
+   */
   initTrackMap(containerId, center, onMapClick) {
     if (this.trackMap) {
       this.trackMap.remove();
@@ -62,6 +68,11 @@ const MapManager = {
     return this.trackMap;
   },
 
+  /**
+   * 추적 지도의 사용자 위치 및 경로 업데이트
+   * @param {object} point - 현재 위치 좌표 {lat, lng}
+   * @param {array} route - 전체 경로 배열
+   */
   updateTrackPosition(point, route) {
     if (!this.trackMap) return;
 
@@ -79,6 +90,11 @@ const MapManager = {
     this.trackMap.panTo([point.lat, point.lng]);
   },
 
+  /**
+   * 추적 지도에 마커 추가
+   * @param {object} marker - 마커 데이터
+   * @param {function} onClick - 마커 클릭 이벤트 핸들러
+   */
   addTrackMarker(marker, onClick) {
     if (!this.trackMap) return;
     const icon = this._makeMarkerIcon(marker);
@@ -88,6 +104,10 @@ const MapManager = {
     this.trackMarkers.push({ id: marker.id, leafletMarker: m });
   },
 
+  /**
+   * 추적 지도에서 마커 제거
+   * @param {string} markerId - 마커 ID
+   */
   removeTrackMarker(markerId) {
     const idx = this.trackMarkers.findIndex((m) => m.id === markerId);
     if (idx !== -1) {
@@ -96,12 +116,21 @@ const MapManager = {
     }
   },
 
+  /**
+   * 추적 지도 크기 재조정
+   */
   invalidateTrackMap() {
     if (this.trackMap) setTimeout(() => this.trackMap.invalidateSize(), 100);
   },
 
   // ── 지도 탭 시 임시 핀 표시 (기록 저장 전 위치 확인용) ────────
 
+  /**
+   * 임시 핀 표시
+   * @param {string} mapKind - 지도 종류 ('track' 또는 'detail')
+   * @param {number} lat - 위도
+   * @param {number} lng - 경도
+   */
   showPendingPin(mapKind, lat, lng) {
     const map = mapKind === 'detail' ? this.detailMap : this.trackMap;
     if (!map) return;
@@ -112,6 +141,10 @@ const MapManager = {
     else this.trackPendingMarker = marker;
   },
 
+  /**
+   * 임시 핀 제거
+   * @param {string} mapKind - 지도 종류 ('track' 또는 'detail')
+   */
   clearPendingPin(mapKind) {
     if (mapKind === 'detail') {
       if (this.detailPendingMarker) {
@@ -128,6 +161,12 @@ const MapManager = {
 
   // ── 지적편집도 토글 (브이월드 WMS) ─────────────────────────
 
+  /**
+   * 지적편집도 레이어 표시/숨김
+   * @param {string} mapKind - 지도 종류 ('track' 또는 'detail')
+   * @param {boolean} visible - 표시 여부
+   * @param {string} apiKey - 브이월드 API 키
+   */
   setCadastralVisible(mapKind, visible, apiKey) {
     const map = mapKind === 'detail' ? this.detailMap : this.trackMap;
     const layerProp = mapKind === 'detail' ? 'detailCadastralLayer' : 'trackCadastralLayer';
@@ -158,6 +197,14 @@ const MapManager = {
 
   // ── 상세보기 지도 ──────────────────────────────────────────
 
+  /**
+   * 상세보기 지도 초기화
+   * @param {string} containerId - 지도 컨테이너 ID
+   * @param {object} session - 세션 데이터
+   * @param {array} markers - 마커 배열
+   * @param {function} onMarkerClick - 마커 클릭 이벤트 핸들러
+   * @param {function} onMapClick - 지도 클릭 이벤트 핸들러
+   */
   initDetailMap(containerId, session, markers, onMarkerClick, onMapClick) {
     if (this.detailMap) {
       this.detailMap.remove();
@@ -197,6 +244,11 @@ const MapManager = {
     setTimeout(() => this.detailMap.invalidateSize(), 200);
   },
 
+  /**
+   * 상세보기 지도에 마커 추가
+   * @param {object} marker - 마커 데이터
+   * @param {function} onClick - 마커 클릭 이벤트 핸들러
+   */
   addDetailMarker(marker, onClick) {
     if (!this.detailMap) return;
     const icon = this._makeMarkerIcon(marker);
@@ -206,6 +258,10 @@ const MapManager = {
     this.detailMarkers.push({ id: marker.id, leafletMarker: m });
   },
 
+  /**
+   * 상세보기 지도에서 마커 제거
+   * @param {string} markerId - 마커 ID
+   */
   removeDetailMarker(markerId) {
     const idx = this.detailMarkers.findIndex((m) => m.id === markerId);
     if (idx !== -1) {
@@ -214,18 +270,34 @@ const MapManager = {
     }
   },
 
+  /**
+   * 상세보기 지도에서 특정 위치로 이동
+   * @param {number} lat - 위도
+   * @param {number} lng - 경도
+   */
   panDetailTo(lat, lng) {
     if (this.detailMap) this.detailMap.panTo([lat, lng]);
   },
 
   // ── 공통 유틸 ──────────────────────────────────────────────
 
+  /**
+   * 지도 생성
+   * @param {string} containerId - 지도 컨테이너 ID
+   * @returns {object} Leaflet 지도 객체
+   */
   _createMap(containerId) {
     const map = L.map(containerId, { zoomControl: true, attributionControl: false });
     L.tileLayer(OSM_TILE_URL, { maxZoom: OSM_TILE_MAX_ZOOM }).addTo(map);
     return map;
   },
 
+  /**
+   * Div 아이콘 생성
+   * @param {string} html - 아이콘 HTML
+   * @param {number} size - 아이콘 크기
+   * @returns {object} Leaflet DivIcon 객체
+   */
   _createDivIcon(html, size) {
     return L.divIcon({
       html,
@@ -235,6 +307,11 @@ const MapManager = {
     });
   },
 
+  /**
+   * 마커 아이콘 생성
+   * @param {object} marker - 마커 데이터
+   * @returns {object} Leaflet DivIcon 객체
+   */
   _makeMarkerIcon(marker) {
     const cfg = this.MARKER_ICONS[marker.type] || this.MARKER_ICONS.note;
 
@@ -254,7 +331,7 @@ const MapManager = {
       className: '',
       iconSize: [36, 36],
       iconAnchor: [18, 18],
-      popupAnchor: [0, -20],
+       popupAnchor: [0, -20],
     });
   },
 };

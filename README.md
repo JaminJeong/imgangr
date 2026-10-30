@@ -4,15 +4,17 @@
 
 GPS로 이동 경로를 기록하고, 현장에서 메모·사진·매물정보·평가·음성을 지도 위에 남깁니다.
 
-> 📖 **사용자 매뉴얼**: 화면별 사용법, 백업/공유, 권한 설정까지 전부 정리된 [docs/usage.md](docs/usage.md)를 참고하세요.
+> 📖 **사용자 매뉴얼**: [docs/manual/README.md](docs/manual/README.md) — 앱 안에서는 하단 메뉴 **매뉴얼**(`web/manual/`)에서 검색·체크리스트가 포함된 웹 버전을 볼 수 있습니다.
+> 실행·배포 등 개발자용 사용법은 [docs/usage.md](docs/usage.md)를 참고하세요.
 
 ## 프로젝트 구조
 
 ```
 imgangr/
 ├── web/        # 웹 앱 (Vanilla JS + Leaflet.js)
+│   └── manual/ # 웹 매뉴얼 (앱 하단 메뉴에서 연결)
 ├── docker/     # Docker Compose 설정
-└── docs/       # 문서
+└── docs/       # 문서 (사용자 매뉴얼: docs/manual/)
 ```
 
 ---
@@ -73,6 +75,7 @@ python3 -m http.server 8080
 ## 문서
 
 - [서비스 기획서](docs/service-plan.md)
+- [사용자 매뉴얼](docs/manual/README.md) · 웹 버전: `web/manual/`
 - [사용법 가이드](docs/usage.md)
 - [프로젝트 구조](docs/project-structure.md)
 - [아키텍처](docs/architecture.md)

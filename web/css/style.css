@@ -97,6 +97,7 @@ body {
   cursor: pointer;
   padding: 8px 20px;
   border-radius: 10px;
+  text-decoration: none;
   transition: color .2s;
 }
 .nav-btn svg { width: 24px; height: 24px; }

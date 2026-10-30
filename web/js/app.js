@@ -775,7 +775,8 @@ function blobToDataUrl(blob) {
 
 function bindEvents() {
   // 네비게이션
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  // data-view가 없는 항목(예: 매뉴얼 링크)은 일반 링크로 동작한다.
+  document.querySelectorAll('.nav-btn[data-view]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const view = btn.dataset.view;
       if (view === 'records') await renderRecords();

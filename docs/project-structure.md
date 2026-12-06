@@ -24,11 +24,20 @@ imgangr/
 │   │   └── style.css           # 모바일 퍼스트 반응형 스타일 & 디자인 시스템 토큰
 │   └── js/
 │       ├── storage.js          # IndexedDB 로컬 영속화 계층
-│       ├── checklist.js        # 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA)
+│       ├── checklist.js        # 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA), 3단 평가 값
+│       ├── grades.js           # 입지 등급(S~C) 항목과 기준표
+│       ├── priceCalc.js        # 매물 가격 해석 · 평단가/전세가율/갭 계산 · 표기 · 입력 검증
+│       ├── regulations.js      # 규제지역 데이터(토허·조정·투기)와 조회
+│       ├── compare.js          # 매물 비교표 모델 · 정렬 · CSV 내보내기
 │       ├── tracker.js          # Geolocation 기반 GPS 추적 및 거리 계산
 │       ├── mapManager.js       # Leaflet.js 지도 엔진 인스턴스 관리
 │       ├── backup.js           # 파일 백업/복원, 로컬 폴더 저장, 공유하기
 │       └── app.js              # 전역 상태, 뷰 전환, UI 이벤트 컨트롤러
+│
+├── tests/                      # 순수 함수 단위 테스트 (node --test, 의존성 없음)
+│   ├── priceCalc.test.js
+│   ├── regulations.test.js
+│   └── compare.test.js         # 비교 · 체크리스트 · 입지 등급
 │
 ├── docs/                       # 프로젝트 기술 및 기획 문서
 │   ├── service-plan.md         # 서비스 기획서 및 로드맵
@@ -40,6 +49,7 @@ imgangr/
 │   ├── backup-and-deploy.md    # 배포 및 데이터 백업/공유 가이드
 │   ├── mobile-ui-plan.md       # 모바일 UI 개선 기획서
 │   ├── price-data-sources.md   # 아파트 실거래가·호가·주택 통계 데이터 소스 조사
+│   ├── apt-report-review.md    # apt_report 저장소 검토 — 반영한 기능과 보류한 기능
 │   ├── glossary.md             # 비전공자를 위한 용어 설명서
 │   └── project-structure.md    # 프로젝트 구조 (본 문서)
 │
@@ -73,7 +83,11 @@ imgangr/
 | `.nojekyll` | GitHub Pages 배포 시 Jekyll 처리를 건너뛰도록 하는 빈 마커 파일 |
 | `css/style.css` | CSS Custom Properties 기반 디자인 토큰, Flex/Grid 레이아웃, 모바일 바텀시트 및 반응형 스타일 |
 | `js/storage.js` | 브라우저 `IndexedDB`(`imgangr_db`)를 Promise 기반으로 래핑한 로컬 CRUD 데이터 계층 |
-| `js/checklist.js` | 🏢 단지 체크리스트 탭의 항목(기본정보/외관·관리/커뮤니티/입지/조망) 스키마 정의 |
+| `js/checklist.js` | 🏢 단지 체크리스트 탭의 항목(기본정보/외관·관리/커뮤니티/입지/조망) 스키마, 좋음·보통·나쁨 3단 평가 값과 예전 기록 읽기 |
+| `js/grades.js` | ⭐ 평가 탭의 입지 등급(직장·교통·학군·환경·공급, S~C) 항목과 수도권 기준표 |
+| `js/priceCalc.js` | 자유 입력 가격을 만원 단위로 해석, 평단가·전세가율·갭 계산, 억/㎡(평) 표기, 입력 실수 경고, 최적값 찾기 (순수 함수) |
+| `js/regulations.js` | 토지거래허가구역·조정대상지역·투기과열지구 데이터와 지역명 찾기, 유효·만료 판단, 만료 임박 조회 (순수 함수) |
+| `js/compare.js` | 매물 비교표의 열 모델, 정렬, 토허 지역을 뺀 최적값 계산, CSV 내보내기 (순수 함수) |
 | `js/tracker.js` | `navigator.geolocation` 위치 수신, 50m 노이즈 필터, 3m 이동 필터, Haversine 거리 계산 |
 | `js/mapManager.js` | `Leaflet.js` 기반 지도 생성, 실시간 경로 폴리라인 렌더링, 커스텀 마커 핀 제어(사진 썸네일 핀, 지도 탭 임시 핀 포함) |
 | `js/backup.js` | 백업 파일 조립/복원, 다운로드·File System Access API 로컬 폴더 저장, Web Share API 공유 |
@@ -92,5 +106,6 @@ imgangr/
 | [`backup-and-deploy.md`](backup-and-deploy.md) | GitHub Pages 배포 방법, 파일 백업/복원, 로컬 폴더 저장, 메일 등으로 공유 |
 | [`mobile-ui-plan.md`](mobile-ui-plan.md) | 데스크톱 프레임 처리, Safe Area(노치/홈 인디케이터) 대응 등 모바일 UI 개선 내역 |
 | [`price-data-sources.md`](price-data-sources.md) | 실거래가·단지 기본정보·공시가격·주택 통계 공식 API 및 호가(매물가) 관련 유료/비공식 서비스 조사 |
+| [`apt-report-review.md`](apt-report-review.md) | apt_report 저장소 검토: 임장기록의 빈틈, 반영한 7개 기능과 근거, 보류·제외한 기능, 규제 데이터의 한계 |
 | [`glossary.md`](glossary.md) | 비전공자/입문자를 위한 프론트엔드 & 백엔드 핵심 용어 설명 및 일상 비유 |
 | [`project-structure.md`](project-structure.md) | 저장소 전체 파일/폴더 트리 및 구성 요소별 책임 명세 (본 문서) |

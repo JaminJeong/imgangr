@@ -105,14 +105,20 @@ interface AptMarker extends BaseMarker {
     complexName: string;  // 아파트 단지명 (e.g. "래미안원베일리", "마포래미안푸르지오")
     dong: string;         // 동 (e.g. "101")
     floor: string;        // 층 (e.g. "15")
-    size: string;         // 전용면적 또는 평형 (e.g. "84")
-    price: string;        // 호가 / 매매가 (e.g. "15억 5,000")
+    size: string;         // 공급면적 ㎡ (e.g. "112"). 입력한 글자 그대로 저장
+    sizeUnit?: 'm2';      // size 를 ㎡ 숫자로 읽을 수 있을 때만 붙음. 이 값이 있어야 평단가를 계산한다
+    price: string;        // 매매가. 입력한 글자 그대로 저장 (e.g. "15억 5,000", "155000")
     jeonse: string;       // 전세가 (e.g. "8억")
+    priceSource?: 'asking' | 'actual' | 'unknown'; // 가격 구분: 호가 / 실거래 / 구분 없음
     direction: string;    // 주 거실 기준 방향 (e.g. "남향", "남동향")
     notes: string;        // 특이사항 및 중개사 코멘트
   };
 }
 ```
+
+- **가격은 글자로 저장하고, 볼 때마다 계산합니다.** `PriceCalc.parsePrice()` 가 `price` · `jeonse` 를 만원 단위 숫자로 읽어 평단가 · 전세가율 · 갭을 계산합니다(`PriceCalc.summarize(aptData)`). 읽지 못하는 값(`"협의"` 등)은 그대로 보여 주되 계산과 비교에서 뺍니다. 그래서 예전 기록도 수정 없이 계산됩니다.
+- **예전 기록**에는 `sizeUnit` · `priceSource` 가 없습니다. `sizeUnit` 이 없으면 면적이 ㎡인지 평인지 알 수 없으므로 입력값을 그대로 보여 주고 평단가는 계산하지 않습니다. `priceSource` 가 없으면 "구분 없음"으로 봅니다.
+- 계산 규칙: 평단가 = 매매가 ÷ (공급면적 ÷ 3.305785), 전세가율 = 전세가 ÷ 매매가, 갭 = 매매가 − 전세가. 근거는 [apt-report-review.md](apt-report-review.md) 3.1절.
 
 #### 4) `checklist` (단지 체크리스트)
 
@@ -123,6 +129,7 @@ interface ChecklistMarker extends BaseMarker {
   type: 'checklist';
   checklist: {
     info: {                 // 'basic' 그룹의 텍스트/선택 입력값 (입력한 필드만 키로 존재)
+      complexName?: string; // 단지명 (e.g. "래미안원베일리")
       households?: string;  // 총 세대수 (e.g. "1,200세대")
       builtYear?: string;   // 준공연도 (e.g. "2015년")
       far?: string;         // 용적률 / 건폐율 (e.g. "250% / 20%")
@@ -130,14 +137,17 @@ interface ChecklistMarker extends BaseMarker {
       parking?: string;     // 세대당 주차대수 (e.g. "1.2대")
     };
     checks: {
-      // "<groupKey>.<itemKey>": boolean 형태로 스키마의 모든 체크 항목이 항상 채워짐 (총 17개)
+      // "<groupKey>.<itemKey>": 좋음 · 보통 · 나쁨 3단 평가. 평가한 항목만 키로 존재한다 (스키마 항목은 총 19개)
       // groupKey: 'exterior' | 'community' | 'location' | 'environment'
-      [key: string]: boolean;
+      [key: string]: 'good' | 'mid' | 'bad';
     };
   };
   checklistMemo: string;     // 체크리스트 관련 자유 메모 (관리사무소 안내, 특이 발견사항 등)
 }
 ```
+
+- 키가 없는 항목은 **미평가**입니다. "나쁨"과 "아직 안 봄"을 구분하려고 체크박스 대신 3단 평가를 씁니다.
+- **예전 기록**은 `checks` 값이 `boolean` 이고 17개 항목이 모두 채워져 있습니다. 읽을 때 `normalizeCheckValue()` 가 `true` → `'good'`, `false` → 미평가로 바꿉니다. 저장된 값은 건드리지 않습니다.
 
 #### 5) `rate` (현장 평가)
 ```typescript
@@ -153,8 +163,18 @@ interface RateMarker extends BaseMarker {
     view: number;         // 단지 배치 및 조망 (1 ~ 5)
   };
   rateNote: string;       // 채점 이유 및 현장 메모
+  grades?: {              // 입지 등급 (선택). 고른 항목만 키로 존재한다
+    job?: Grade;          // 직장
+    transit?: Grade;      // 교통
+    school?: Grade;       // 학군
+    env?: Grade;          // 환경
+    supply?: Grade;       // 공급
+  };
 }
+type Grade = 'S' | 'A' | 'B' | 'C';
 ```
+
+- `ratings` 는 현장에서 느낀 체감 점수이고, `grades` 는 기준표(`web/js/grades.js` 의 `LOCATION_GRADE_ITEMS`)에 따라 판정하는 등급입니다.
 
 #### 6) `voice` (음성 메모)
 ```typescript

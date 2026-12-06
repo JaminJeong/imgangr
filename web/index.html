@@ -35,6 +35,7 @@
   </div>
 
   <div class="home-content">
+    <div id="home-reg-alert"></div>
     <button class="btn-primary" id="btn-new-session">
       <span class="btn-icon">📍</span> 새 임장 시작
     </button>
@@ -49,7 +50,10 @@
 ══════════════════════════════════════════════════════════ -->
 <div id="view-track" class="view">
   <div class="track-header">
-    <div class="track-complex" id="track-region-name">-</div>
+    <div class="track-title-block">
+      <div class="track-complex" id="track-region-name">-</div>
+      <div class="reg-chips" id="track-reg-chips"></div>
+    </div>
     <div class="track-stats">
       <div class="track-stat">
         <span class="track-stat-val" id="track-duration">00:00</span>
@@ -98,6 +102,23 @@
 </div>
 
 <!-- ══════════════════════════════════════════════════════════
+     매물 비교 뷰
+══════════════════════════════════════════════════════════ -->
+<div id="view-compare" class="view">
+  <div class="records-header">
+    <h2>📊 매물 비교</h2>
+    <div class="compare-controls">
+      <select class="form-select" id="compare-region" aria-label="지역 고르기"></select>
+      <select class="form-select" id="compare-sort" aria-label="정렬 기준"></select>
+    </div>
+  </div>
+  <div class="compare-body">
+    <div id="compare-table-wrap"></div>
+    <button class="btn-secondary compare-export" id="btn-compare-csv" hidden>⬇️ CSV로 내보내기 (엑셀)</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
      상세 뷰
 ══════════════════════════════════════════════════════════ -->
 <div id="view-detail" class="view">
@@ -106,6 +127,7 @@
     <div class="detail-title-block">
       <h2 id="detail-title">-</h2>
       <p id="detail-date">-</p>
+      <div class="reg-chips" id="detail-reg-chips"></div>
     </div>
   </div>
 
@@ -137,6 +159,13 @@
 
     <div class="detail-memo-box" id="detail-memo"></div>
 
+    <div id="detail-reg-box"></div>
+
+    <div id="detail-compare-section" hidden>
+      <div class="section-title" style="margin-bottom:10px">이 임장의 매물 비교</div>
+      <div id="detail-compare-wrap"></div>
+    </div>
+
     <div class="section-title" style="margin-bottom:10px">현장 기록 타임라인</div>
     <div class="timeline" id="detail-timeline"></div>
   </div>
@@ -158,6 +187,14 @@
       <path d="M7 8h10M7 12h10M7 16h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     </svg>
     <span>기록</span>
+  </button>
+  <button class="nav-btn" data-view="compare">
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="4" y="10" width="4" height="10" rx="1" fill="currentColor"/>
+      <rect x="10" y="4" width="4" height="16" rx="1" fill="currentColor"/>
+      <rect x="16" y="13" width="4" height="7" rx="1" fill="currentColor"/>
+    </svg>
+    <span>비교</span>
   </button>
   <a class="nav-btn" href="manual/" title="사용자 매뉴얼">
     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -304,8 +341,8 @@
             <input type="number" class="form-input" id="marker-apt-floor" placeholder="10" />
           </div>
           <div class="form-group">
-            <label class="form-label">평형 (㎡)</label>
-            <input type="text" class="form-input" id="marker-apt-size" placeholder="84" />
+            <label class="form-label">공급면적 (㎡)</label>
+            <input type="text" class="form-input" id="marker-apt-size" inputmode="decimal" placeholder="112" />
           </div>
           <div class="form-group">
             <label class="form-label">방향</label>
@@ -320,14 +357,24 @@
             </select>
           </div>
         </div>
+        <p class="form-hint">공급면적을 넣으면 평단가를 계산합니다. (전용 84㎡는 공급 110㎡ 안팎, 전용 59㎡는 공급 80㎡ 안팎)</p>
         <div class="form-group">
           <label class="form-label">매매가</label>
-          <input type="text" class="form-input" id="marker-apt-price" placeholder="예) 15억 5,000" />
+          <input type="text" class="form-input" id="marker-apt-price" placeholder="예) 15억 5,000 또는 155000(만원)" />
         </div>
         <div class="form-group">
           <label class="form-label">전세가</label>
           <input type="text" class="form-input" id="marker-apt-jeonse" placeholder="예) 8억" />
         </div>
+        <div class="form-group">
+          <label class="form-label">가격 구분</label>
+          <select class="form-select" id="marker-apt-source">
+            <option value="asking">호가 (중개사 · 매물 안내)</option>
+            <option value="actual">실거래 (신고된 거래가)</option>
+            <option value="unknown">구분 없음</option>
+          </select>
+        </div>
+        <div class="calc-box" id="apt-calc-box" hidden></div>
         <div class="form-group">
           <label class="form-label">특이사항</label>
           <textarea
@@ -389,6 +436,15 @@
           <span class="rating-item-label">조망</span>
           <input type="range" class="rating-slider" data-key="view" min="1" max="5" value="3" />
           <span class="rating-slider-val">3</span>
+        </div>
+        <div class="grade-section">
+          <div class="checklist-group-title">🏅 입지 등급 (선택)</div>
+          <p class="form-hint">근거 수치로 판정하는 등급입니다. 고른 항목만 저장됩니다. 다시 누르면 선택이 풀립니다.</p>
+          <div id="grade-form-container"></div>
+          <details class="grade-criteria">
+            <summary>등급 기준 보기 (수도권)</summary>
+            <div id="grade-criteria-container"></div>
+          </details>
         </div>
         <div class="form-group" style="margin-top:12px">
           <label class="form-label">평가 메모</label>
@@ -503,6 +559,10 @@
 <script src="js/storage.js"></script>
 <script src="js/config.js"></script>
 <script src="js/checklist.js"></script>
+<script src="js/grades.js"></script>
+<script src="js/priceCalc.js"></script>
+<script src="js/regulations.js"></script>
+<script src="js/compare.js"></script>
 <script src="js/tracker.js"></script>
 <script src="js/mapManager.js"></script>
 <script src="js/backup.js"></script>

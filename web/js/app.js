@@ -22,6 +22,9 @@ const State = {
   savedAudioBlob: null,
   markerModalMode: 'track', // 'track' | 'detail' — 기록 추가가 진행 중 임장인지, 지난 기록 상세보기인지
   cadastralOn: { track: false, detail: false }, // 지적편집도 토글 상태 (지도별로 별도 관리)
+  compareEntries: [],          // 매물 비교 화면에 올린 { marker, session } 목록 (모든 임장의 매물 기록)
+  compareColumns: [],          // 지금 비교표에 보이는 열 (CSV 내보내기 대상)
+  detailReturnView: 'records', // 상세보기에서 뒤로 갈 화면
 };
 
 const MARKER_APT_FIELD_IDS = [
@@ -67,11 +70,14 @@ function renderChecklistForm() {
 
     const checksHtml = group.checks.map((c) => {
       const id = checklistFieldId(group.key, c.key);
+      const options = CHECK_LEVELS.map((l) => ({
+        value: l.key, label: `${l.icon} ${l.label}`, attr: `data-level="${l.key}"`,
+      }));
       return `
-        <label class="checklist-item" for="${id}">
-          <input type="checkbox" id="${id}" />
-          <span>${c.label}</span>
-        </label>`;
+        <div class="checklist-item">
+          <div class="checklist-item-label" id="${id}-label">${c.label}</div>
+          ${buildLevelToggle(id, options)}
+        </div>`;
     }).join('');
     return `
       <div class="checklist-group">
@@ -79,6 +85,132 @@ function renderChecklistForm() {
         ${checksHtml}
       </div>`;
   }).join('');
+}
+
+// ── 여러 값 중 하나를 고르는 토글 (체크리스트 3단 평가 · 입지 등급 공용) ──
+
+function buildLevelToggle(groupId, options) {
+  const buttons = options.map((o) =>
+    `<button type="button" class="level-btn" data-value="${o.value}" ${o.attr || ''} aria-pressed="false">${o.label}</button>`
+  ).join('');
+  return `<div class="level-toggle" role="group" id="${groupId}" aria-labelledby="${groupId}-label">${buttons}</div>`;
+}
+
+// 누른 값을 고르고, 이미 고른 값을 다시 누르면 선택을 푼다(미평가로 되돌림).
+function handleLevelToggleClick(btn) {
+  const wasPressed = btn.getAttribute('aria-pressed') === 'true';
+  btn.parentElement.querySelectorAll('.level-btn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  if (!wasPressed) btn.setAttribute('aria-pressed', 'true');
+}
+
+function getLevelToggleValue(groupId) {
+  const pressed = document.querySelector(`#${groupId} .level-btn[aria-pressed="true"]`);
+  return pressed ? pressed.dataset.value : null;
+}
+
+// ── 입지 등급 (⭐ 평가 탭) ────────────────────────────────────
+
+function gradeFieldId(key) {
+  return `grade-${key}`;
+}
+
+function renderGradeForm() {
+  const container = document.getElementById('grade-form-container');
+  if (!container) return;
+  container.innerHTML = LOCATION_GRADE_ITEMS.map((item) => {
+    const id = gradeFieldId(item.key);
+    const options = LOCATION_GRADE_LEVELS.map((g) => ({ value: g, label: g, attr: `data-grade="${g}"` }));
+    return `
+      <div class="grade-row">
+        <span class="grade-row-label" id="${id}-label">${item.label}</span>
+        ${buildLevelToggle(id, options)}
+      </div>`;
+  }).join('');
+}
+
+function renderGradeCriteria() {
+  const container = document.getElementById('grade-criteria-container');
+  if (!container) return;
+  const head = LOCATION_GRADE_LEVELS.map((g) => `<th scope="col">${g}</th>`).join('');
+  const body = LOCATION_GRADE_ITEMS.map((item) => `
+    <tr>
+      <th scope="row">${item.label}</th>
+      ${LOCATION_GRADE_LEVELS.map((g) => `<td>${item.criteria[g]}</td>`).join('')}
+    </tr>`).join('');
+  container.innerHTML = `<table class="grade-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function collectGrades() {
+  const grades = {};
+  LOCATION_GRADE_ITEMS.forEach((item) => {
+    const v = getLevelToggleValue(gradeFieldId(item.key));
+    if (v) grades[item.key] = v;
+  });
+  return grades;
+}
+
+function buildGradeBadgesHtml(grades) {
+  const g = normalizeGrades(grades);
+  const badges = LOCATION_GRADE_ITEMS
+    .filter((item) => g[item.key])
+    .map((item) => `<span class="grade-badge">${item.label} ${g[item.key]}</span>`)
+    .join('');
+  return badges ? `<div class="grade-badges">${badges}</div>` : '';
+}
+
+// ── 규제지역 표시 (토지거래허가구역 · 조정대상지역 · 투기과열지구) ──
+
+function sessionRegionName(session) {
+  return (session && (session.regionName || session.complexName)) || '';
+}
+
+function buildRegChipsHtml(regionName) {
+  const reg = Regulations.forRegion(regionName);
+  const active = reg.active.map((r) =>
+    `<span class="reg-chip" title="${Regulations.LABEL[r.type]}">${Regulations.formatBadge(r)}</span>`);
+  const lapsed = reg.lapsed.map((r) =>
+    `<span class="reg-chip lapsed" title="${Regulations.LABEL[r.type]} — 만료일이 지났습니다. 연장 여부를 확인하세요.">${r.type} 연장 확인</span>`);
+  return active.concat(lapsed).join('');
+}
+
+// 상세보기 화면의 규제 설명 상자. 규제 데이터에 없는 지역이면 빈 문자열.
+function buildRegBoxHtml(regionName) {
+  const reg = Regulations.forRegion(regionName);
+  if (!reg.region || (reg.active.length === 0 && reg.lapsed.length === 0)) return '';
+
+  const activeText = reg.active
+    .map((r) => `${Regulations.LABEL[r.type]}${r.expires ? `(~${r.expires})` : ''}`)
+    .join(' · ');
+  const lapsedText = reg.lapsed
+    .map((r) => `${Regulations.LABEL[r.type]} 지정이 ${r.expires}에 끝날 예정이었습니다. 연장 여부를 확인하세요.`)
+    .join(' ');
+  const hasToh = reg.active.some((r) => r.type === '토허');
+  const basis = [...new Set(reg.active.concat(reg.lapsed).map((r) => r.basis))].join(', ');
+
+  return `
+    <div class="reg-box">
+      <b>${escapeHtml(reg.region)}</b> 기준 규제${activeText ? `: ${activeText}` : ''}
+      ${lapsedText ? `<div>${lapsedText}</div>` : ''}
+      ${hasToh ? `<div>ⓘ ${Regulations.TOH_GAP_NOTE}.</div>` : ''}
+      <div class="reg-box-foot">근거: ${escapeHtml(basis)} · 데이터 기준일 ${Regulations.AS_OF} · 확인이 필요한 값입니다. 지정은 연장 · 해제될 수 있으니 최신 고시를 확인하세요.</div>
+    </div>`;
+}
+
+// 홈 화면: 내가 임장한 지역 중 30일 안에 지정 기간이 끝나는 규제를 알린다.
+function renderRegAlert(sessions) {
+  const el = document.getElementById('home-reg-alert');
+  if (!el) return;
+  const soon = Regulations.expiringSoon(sessions.map(sessionRegionName));
+  if (soon.length === 0) { el.innerHTML = ''; return; }
+
+  const items = soon
+    .map((r) => `<b>${escapeHtml(r.region)}</b> ${Regulations.LABEL[r.type]} ~${r.expires} (${r.daysLeft === 0 ? '오늘' : `${r.daysLeft}일 남음`})`)
+    .join('<br>');
+  el.innerHTML = `
+    <div class="reg-alert">
+      ⏰ 임장한 지역의 규제 지정 기간이 곧 끝납니다. 연장 여부를 확인하세요.<br>${items}
+      <div class="reg-box-foot">데이터 기준일 ${Regulations.AS_OF} · 확인이 필요한 값입니다.</div>
+    </div>`;
 }
 
 // ── 지적편집도 토글 (네이버/카카오 지도의 지적편집도 버튼과 동일한 기능) ──
@@ -116,9 +248,10 @@ function collectChecklistData() {
       const val = el ? el.value.trim() : '';
       if (val) info[f.key] = val;
     });
+    // 좋음 · 보통 · 나쁨 중 고른 항목만 저장한다. 키가 없으면 미평가.
     (group.checks || []).forEach((c) => {
-      const el = document.getElementById(checklistFieldId(group.key, c.key));
-      checks[`${group.key}.${c.key}`] = !!(el && el.checked);
+      const level = getLevelToggleValue(checklistFieldId(group.key, c.key));
+      if (level) checks[`${group.key}.${c.key}`] = level;
     });
   });
   return { info, checks };
@@ -162,6 +295,8 @@ async function renderHome() {
   const totalDist = sessions.reduce((sum, s) => sum + (s.totalDistance || 0), 0);
   distEl.textContent = Tracker.formatDistance(totalDist);
 
+  renderRegAlert(sessions);
+
   if (sessions.length === 0) {
     listEl.innerHTML = `
       <div class="empty-state">
@@ -188,6 +323,7 @@ function buildSessionCard(s) {
         <div>
           <div class="session-name">${escapeHtml(s.regionName || s.complexName || '-')}</div>
           <div class="session-date">${dateStr}</div>
+          <div class="reg-chips">${buildRegChipsHtml(sessionRegionName(s))}</div>
         </div>
         <div class="session-rating">${stars}</div>
       </div>
@@ -267,6 +403,7 @@ function initTrackingSession(regionName, initialPos) {
 
   // 헤더 업데이트
   document.getElementById('track-region-name').textContent = regionName;
+  document.getElementById('track-reg-chips').innerHTML = buildRegChipsHtml(regionName);
 
   // 타이머 시작
   startTimer();
@@ -398,6 +535,11 @@ async function openMarkerModal(opts = {}) {
   document.getElementById('marker-note-text').value = '';
   document.getElementById('marker-photo-preview').innerHTML = '';
   MARKER_APT_FIELD_IDS.forEach((id) => { document.getElementById(id).value = ''; });
+  document.getElementById('marker-apt-source').value = 'asking';
+  updateAptCalcBox();
+  document.getElementById('marker-rate-note').value = '';
+  document.getElementById('marker-photo-caption').value = '';
+  renderGradeForm();
   document.querySelectorAll('.rating-slider').forEach((s) => {
     s.value = 3;
     s.nextElementSibling.textContent = '3';
@@ -458,16 +600,20 @@ async function saveMarker() {
     if (marker.photos.length === 0) { showToast('사진을 추가해주세요.', 'warning'); return; }
 
   } else if (type === 'apt') {
+    const size = document.getElementById('marker-apt-size').value.trim();
     marker.aptData = {
       complexName: document.getElementById('marker-apt-complex').value.trim(),
       dong:        document.getElementById('marker-apt-dong').value.trim(),
       floor:       document.getElementById('marker-apt-floor').value.trim(),
-      size:        document.getElementById('marker-apt-size').value.trim(),
+      size,
       price:       document.getElementById('marker-apt-price').value.trim(),
       jeonse:      document.getElementById('marker-apt-jeonse').value.trim(),
+      priceSource: document.getElementById('marker-apt-source').value,
       direction:   document.getElementById('marker-apt-direction').value,
       notes:       document.getElementById('marker-apt-notes').value.trim(),
     };
+    // 면적을 ㎡ 숫자로 읽을 수 있을 때만 단위를 적는다. 단위가 있어야 평단가를 계산한다.
+    if (PriceCalc.parseArea(size) != null) marker.aptData.sizeUnit = 'm2';
 
   } else if (type === 'rate') {
     marker.ratings = {};
@@ -475,6 +621,8 @@ async function saveMarker() {
       marker.ratings[s.dataset.key] = parseInt(s.value);
     });
     marker.rateNote = document.getElementById('marker-rate-note').value.trim();
+    const grades = collectGrades();
+    if (Object.keys(grades).length > 0) marker.grades = grades;
 
   } else if (type === 'voice') {
     if (!State.savedAudioBlob) { showToast('음성을 녹음해주세요.', 'warning'); return; }
@@ -485,7 +633,7 @@ async function saveMarker() {
     const checklist = collectChecklistData();
     const memo = document.getElementById('marker-checklist-memo').value.trim();
     const hasInfo  = Object.keys(checklist.info).length > 0;
-    const hasCheck = Object.values(checklist.checks).some(Boolean);
+    const hasCheck = Object.keys(checklist.checks).length > 0;
     if (!hasInfo && !hasCheck && !memo) {
       showToast('체크리스트 항목을 하나 이상 입력해주세요.', 'warning');
       return;
@@ -502,6 +650,7 @@ async function saveMarker() {
     State.currentDetailMarkers.push(marker);
     MapManager.addDetailMarker(marker, (m) => showDetailMarkerPopup(m));
     renderDetailTimeline(State.currentDetailMarkers);
+    renderDetailCompare();
     document.getElementById('detail-stat-markers').textContent = State.currentDetailMarkers.length;
   } else {
     MapManager.addTrackMarker(marker, (m) => showTrackMarkerDetail(m));
@@ -509,6 +658,49 @@ async function saveMarker() {
 
   closeMarkerModal();
   showToast('기록이 추가되었습니다.', 'success');
+}
+
+// ── 매물 탭: 입력하는 동안 평단가 · 전세가율 · 갭을 바로 계산해 보여준다 ──
+
+function markerModalSession() {
+  return State.markerModalMode === 'detail' ? State.currentDetailSession : State.activeSession;
+}
+
+function updateAptCalcBox() {
+  const box = document.getElementById('apt-calc-box');
+  if (!box) return;
+
+  const priceText  = document.getElementById('marker-apt-price').value.trim();
+  const jeonseText = document.getElementById('marker-apt-jeonse').value.trim();
+  const sizeText   = document.getElementById('marker-apt-size').value.trim();
+
+  if (!priceText && !jeonseText) { box.hidden = true; box.innerHTML = ''; return; }
+
+  const sum = PriceCalc.summarize({ price: priceText, jeonse: jeonseText, size: sizeText, sizeUnit: 'm2' });
+  const warnings = PriceCalc.validate(sum.sale, sum.jeonse);
+  const unreadable = [];
+  if (priceText && sum.sale == null) unreadable.push('매매가');
+  if (jeonseText && sum.jeonse == null) unreadable.push('전세가');
+  if (sizeText && sum.supplyM2 == null) unreadable.push('공급면적');
+  if (unreadable.length > 0) {
+    warnings.unshift(`${unreadable.join(' · ')}을(를) 숫자로 읽지 못했습니다. 입력한 그대로 저장되지만 계산과 비교에서는 빠집니다. (예: 15억 5,000 / 112)`);
+  }
+
+  const calcRow = (label, value) => `<div class="calc-row"><span>${label}</span><span>${value}</span></div>`;
+  const rows = [];
+  if (sum.sale != null)   rows.push(calcRow('매매가', PriceCalc.formatEok(sum.sale)));
+  if (sum.jeonse != null) rows.push(calcRow('전세가', PriceCalc.formatEok(sum.jeonse)));
+  if (sum.pricePerPyeong != null) {
+    rows.push(calcRow(`평단가 (공급 ${PriceCalc.formatM2WithPyeong(sum.supplyM2)})`, PriceCalc.formatPerPyeong(sum.pricePerPyeong)));
+  }
+  if (sum.jeonseRatio != null) rows.push(calcRow('전세가율', PriceCalc.formatPercent(sum.jeonseRatio)));
+  if (sum.gap != null)         rows.push(calcRow('갭 (매매 − 전세)', PriceCalc.formatEok(sum.gap)));
+
+  const isToh = Regulations.isToh(sessionRegionName(markerModalSession()));
+  box.innerHTML = rows.join('')
+    + warnings.map((w) => `<div class="calc-warn">⚠️ ${escapeHtml(w)}</div>`).join('')
+    + (isToh && sum.gap != null ? `<div class="calc-note">ⓘ ${Regulations.TOH_GAP_NOTE}.</div>` : '');
+  box.hidden = false;
 }
 
 // ── 사진 처리 ────────────────────────────────────────────────
@@ -593,6 +785,7 @@ async function renderRecords(query = '') {
         <div>
           <div class="session-name">${escapeHtml(s.regionName || s.complexName || '-')}</div>
           <div class="session-date">${formatDate(s.startTime)}</div>
+          <div class="reg-chips">${buildRegChipsHtml(sessionRegionName(s))}</div>
         </div>
         <button class="btn-delete-session" data-id="${s.id}" title="삭제">🗑️</button>
       </div>
@@ -627,16 +820,20 @@ async function renderRecords(query = '') {
 
 // ── 상세 뷰 ──────────────────────────────────────────────────
 
-async function openDetailView(sessionId) {
+async function openDetailView(sessionId, returnView = 'records') {
   const session = await Storage.getSession(sessionId);
+  if (!session) { showToast('임장 기록을 찾을 수 없습니다.', 'warning'); return; }
   const markers = await Storage.getMarkersBySession(sessionId);
 
   State.currentDetailSession = session;
   State.currentDetailMarkers = markers;
+  State.detailReturnView = returnView;
 
   // 헤더
   document.getElementById('detail-title').textContent = session.regionName || session.complexName || '-';
   document.getElementById('detail-date').textContent  = formatDate(session.startTime);
+  document.getElementById('detail-reg-chips').innerHTML = buildRegChipsHtml(sessionRegionName(session));
+  document.getElementById('detail-reg-box').innerHTML   = buildRegBoxHtml(sessionRegionName(session));
 
   // 통계
   const duration = session.endTime ? Tracker.formatDuration(session.endTime - session.startTime) : '-';
@@ -652,6 +849,7 @@ async function openDetailView(sessionId) {
 
   // 마커 타임라인
   renderDetailTimeline(markers);
+  renderDetailCompare();
 
   showView('detail');
 
@@ -710,22 +908,29 @@ function buildMarkerPreview(m) {
     if (a.complexName) parts.push(a.complexName);
     if (a.dong)        parts.push(`${a.dong}동`);
     if (a.floor)       parts.push(`${a.floor}층`);
-    if (a.size)        parts.push(`${a.size}평`);
-    if (a.price)       parts.push(`매매 ${a.price}`);
-    return parts.join(' · ') || '매물 정보';
+    const sum = PriceCalc.summarize(a);
+    if (a.size)        parts.push(PriceCalc.formatSize(a));
+    if (a.price)       parts.push(`매매 ${sum.sale != null ? PriceCalc.formatEok(sum.sale) : a.price}`);
+    if (sum.jeonseRatio != null) parts.push(`전세가율 ${PriceCalc.formatPercent(sum.jeonseRatio)}`);
+    return escapeHtml(parts.join(' · ')) || '매물 정보';
   }
   if (m.type === 'rate') {
     const r = m.ratings || {};
     const avg = Object.values(r).length
       ? (Object.values(r).reduce((a, b) => a + b, 0) / Object.values(r).length).toFixed(1)
       : '-';
-    return `평균 평점 ${avg}점`;
+    const g = normalizeGrades(m.grades);
+    const gradeText = LOCATION_GRADE_ITEMS
+      .filter((item) => g[item.key])
+      .map((item) => `${item.label} ${g[item.key]}`)
+      .join(' ');
+    return `평균 평점 ${avg}점${gradeText ? ` · 입지 ${gradeText}` : ''}`;
   }
   if (m.type === 'checklist') {
-    const checks = (m.checklist && m.checklist.checks) || {};
-    const vals = Object.values(checks);
-    const done = vals.filter(Boolean).length;
-    return `🏢 단지 체크 ${done}/${vals.length} 항목 충족`;
+    const cl = m.checklist || {};
+    const counts = countCheckLevels(cl.checks);
+    const name = cl.info && cl.info.complexName ? `${escapeHtml(cl.info.complexName)} · ` : '';
+    return `🏢 ${name}좋음 ${counts.good} · 보통 ${counts.mid} · 나쁨 ${counts.bad}`;
   }
   return '';
 }
@@ -748,18 +953,7 @@ function showDetailMarkerPopup(marker) {
       <div class="popup-photos">${imgs}</div>
       ${marker.caption ? `<p class="popup-caption">${escapeHtml(marker.caption)}</p>` : ''}`;
   } else if (marker.type === 'apt') {
-    const a = marker.aptData || {};
-    bodyHtml = `
-      <table class="popup-table">
-        ${a.complexName ? row('단지명', a.complexName) : ''}
-        ${row('동/호', a.dong ? `${a.dong}동` : '-')}
-        ${row('층수', a.floor ? `${a.floor}층` : '-')}
-        ${row('평형', a.size ? `${a.size}평` : '-')}
-        ${row('매매가', a.price || '-')}
-        ${row('전세가', a.jeonse || '-')}
-        ${row('방향', a.direction || '-')}
-      </table>
-      ${a.notes ? `<p class="popup-text">${escapeHtml(a.notes)}</p>` : ''}`;
+    bodyHtml = buildAptPopupHtml(marker);
   } else if (marker.type === 'rate') {
     const r = marker.ratings || {};
     const labels = {
@@ -776,7 +970,11 @@ function showDetailMarkerPopup(marker) {
           </div>`
         ).join('')}
       </div>
-      ${marker.rateNote ? `<p class="popup-text">${escapeHtml(marker.rateNote)}</p>` : ''}`;
+      ${marker.rateNote ? `<p class="popup-text">${escapeHtml(marker.rateNote)}</p>` : ''}
+      ${buildGradeBadgesHtml(marker.grades) ? `
+        <div class="checklist-result-title" style="margin-top:14px">🏅 입지 등급</div>
+        ${buildGradeBadgesHtml(marker.grades)}
+        <p class="disclaimer">${PriceCalc.DISCLAIMER}</p>` : ''}`;
   } else if (marker.type === 'voice') {
     bodyHtml = marker.audioDataUrl
       ? `<audio controls src="${marker.audioDataUrl}" class="popup-audio"></audio>`
@@ -814,6 +1012,7 @@ async function deleteCurrentMarker() {
 
   closeDetailMarkerPopup();
   renderDetailTimeline(State.currentDetailMarkers);
+  renderDetailCompare();
   document.getElementById('detail-stat-markers').textContent = State.currentDetailMarkers.length;
   showToast('삭제되었습니다.', 'info');
 }
@@ -933,9 +1132,8 @@ function buildChecklistPopupHtml(marker) {
   const info = cl.info || {};
   const checks = cl.checks || {};
 
-  const total = Object.keys(checks).length;
-  const done  = Object.values(checks).filter(Boolean).length;
-  const pct   = total ? Math.round((done / total) * 100) : 0;
+  const counts = countCheckLevels(checks);
+  const pct    = counts.total ? Math.round((counts.good / counts.total) * 100) : 0;
 
   const infoGroup = APT_CHECKLIST_SCHEMA.find((g) => g.key === 'basic');
   const infoRows = (infoGroup ? infoGroup.fields : [])
@@ -945,20 +1143,195 @@ function buildChecklistPopupHtml(marker) {
 
   const checkGroups = APT_CHECKLIST_SCHEMA.filter((g) => g.checks).map((g) => {
     const items = g.checks.map((c) => {
-      const ok = !!checks[`${g.key}.${c.key}`];
-      return `<div class="checklist-result-item ${ok ? 'ok' : 'no'}">${ok ? '✅' : '⬜'} ${escapeHtml(c.label)}</div>`;
+      const level = CHECK_LEVELS.find((l) => l.key === normalizeCheckValue(checks[`${g.key}.${c.key}`]));
+      return `<div class="checklist-result-item ${level ? '' : 'no'}">${level ? level.icon : CHECK_UNRATED_ICON} ${escapeHtml(c.label)}${level ? ` — ${level.label}` : ''}</div>`;
     }).join('');
     return `<div class="checklist-result-group"><div class="checklist-result-title">${g.title}</div>${items}</div>`;
   }).join('');
 
   return `
     <div class="checklist-summary">
-      <span class="checklist-summary-val">${done}/${total}</span>
+      <span class="checklist-summary-val">좋음 ${counts.good}/${counts.total}</span>
       <div class="checklist-summary-bar"><div class="checklist-summary-fill" style="width:${pct}%"></div></div>
+      <span class="checklist-counts">보통 ${counts.mid} · 나쁨 ${counts.bad}</span>
     </div>
     ${infoRows ? `<table class="popup-table" style="margin-bottom:12px">${infoRows}</table>` : ''}
     ${checkGroups}
     ${marker.checklistMemo ? `<p class="popup-text" style="margin-top:10px">${escapeHtml(marker.checklistMemo)}</p>` : ''}`;
+}
+
+// 매물 팝업: 입력값과 함께 평단가 · 전세가율 · 갭을 계산해 보여준다.
+function buildAptPopupHtml(marker) {
+  const a = marker.aptData || {};
+  const sum = PriceCalc.summarize(a);
+  const price  = sum.sale != null ? PriceCalc.formatEok(sum.sale) : (a.price || '-');
+  const jeonse = sum.jeonse != null ? PriceCalc.formatEok(sum.jeonse) : (a.jeonse || '-');
+  const isToh  = Regulations.isToh(sessionRegionName(State.currentDetailSession));
+  const warnings = PriceCalc.validate(sum.sale, sum.jeonse);
+
+  return `
+    <table class="popup-table">
+      ${a.complexName ? row('단지명', a.complexName) : ''}
+      ${row('동/호', a.dong ? `${a.dong}동` : '-')}
+      ${row('층수', a.floor ? `${a.floor}층` : '-')}
+      ${row(a.sizeUnit === 'm2' ? '공급면적' : '면적', a.size ? PriceCalc.formatSize(a) : '-')}
+      ${row('매매가', price)}
+      ${row('전세가', jeonse)}
+      ${a.priceSource ? row('가격 구분', PriceCalc.SOURCE_LABEL[sum.source]) : ''}
+      ${sum.pricePerPyeong != null ? row('평단가', PriceCalc.formatPerPyeong(sum.pricePerPyeong)) : ''}
+      ${sum.jeonseRatio != null ? row('전세가율', PriceCalc.formatPercent(sum.jeonseRatio)) : ''}
+      ${sum.gap != null ? row('갭', PriceCalc.formatEok(sum.gap)) : ''}
+      ${row('방향', a.direction || '-')}
+    </table>
+    ${warnings.map((w) => `<div class="calc-warn">⚠️ ${escapeHtml(w)}</div>`).join('')}
+    ${isToh && sum.gap != null ? `<div class="calc-note">ⓘ ${Regulations.TOH_GAP_NOTE}.</div>` : ''}
+    ${a.notes ? `<p class="popup-text" style="margin-top:10px">${escapeHtml(a.notes)}</p>` : ''}`;
+}
+
+// ── 매물 비교표 ──────────────────────────────────────────────
+
+/**
+ * 비교표 HTML. 매물이 열, 지표가 행이다.
+ * 평단가 최저 · 전세가율 최고 · 갭 최소를 ★ 로 표시하고, 토허 지역 매물은 갭 강조에서 뺀다.
+ */
+function buildCompareTableHtml(columns) {
+  const best = Compare.bestValues(columns);
+  const hasToh = columns.some((c) => c.isToh);
+  const sources = new Set(columns.filter((c) => c.summary.sale != null).map((c) => c.summary.source));
+
+  const headCells = columns.map((c) => {
+    const sub = [c.dong && `${c.dong}동`, c.floor && `${c.floor}층`].filter(Boolean).join(' ');
+    return `
+      <th scope="col">
+        <button type="button" class="compare-col-head" data-marker-id="${escapeHtml(c.id)}" data-session-id="${escapeHtml(c.sessionId)}">${escapeHtml(c.complexName || '단지명 없음')}</button>
+        ${sub ? `<div class="compare-col-sub">${escapeHtml(sub)}</div>` : ''}
+      </th>`;
+  }).join('');
+
+  const line = (label, cellFn) =>
+    `<tr><th scope="row">${label}</th>${columns.map((c) => cellFn(c)).join('')}</tr>`;
+  const plain = (text) => `<td>${escapeHtml(text || PriceCalc.MISSING)}</td>`;
+  const metric = (c, text, bestSet, bestLabel, extra = '') => {
+    const isBest = bestSet && bestSet.has(c.id);
+    return `<td class="${isBest ? 'best' : ''}">${text}${isBest ? `<span class="compare-best-mark" title="${bestLabel}" aria-label="${bestLabel}">★</span>` : ''}${extra}</td>`;
+  };
+  const tohInfo = `<span class="compare-info" title="${Regulations.TOH_GAP_NOTE}" aria-label="${Regulations.TOH_GAP_NOTE}">ⓘ</span>`;
+
+  const rows = [
+    line('지역', (c) => `<td>${escapeHtml(c.regionName || PriceCalc.MISSING)}<div class="reg-chips">${buildRegChipsHtml(c.regionName)}</div></td>`),
+    line('조사일', (c) => plain(c.date)),
+    line('면적', (c) => plain(c.sizeText)),
+    line('매매가', (c) => plain(PriceCalc.formatEok(c.summary.sale))),
+    line('전세가', (c) => plain(PriceCalc.formatEok(c.summary.jeonse))),
+    line('평단가', (c) => metric(c, PriceCalc.formatPerPyeong(c.summary.pricePerPyeong), best.pricePerPyeong, '평단가 최저')),
+    line('전세가율', (c) => metric(c, PriceCalc.formatPercent(c.summary.jeonseRatio), best.jeonseRatio, '전세가율 최고')),
+    line('갭', (c) => metric(c, PriceCalc.formatEok(c.summary.gap), best.gap, '갭 최소', c.isToh && c.summary.gap != null ? tohInfo : '')),
+    line('가격 구분', (c) => plain(c.summary.sale != null || c.summary.jeonse != null ? PriceCalc.SOURCE_LABEL[c.summary.source] : '')),
+    line('방향', (c) => plain(c.direction)),
+  ].join('');
+
+  const legend = [
+    '★ 평단가 최저 · 전세가율 최고 · 갭 최소 (비교할 값이 2개 이상일 때만 표시).',
+    hasToh ? `ⓘ ${Regulations.TOH_GAP_NOTE}. 그래서 이 지역 매물은 갭 최소 표시에서 뺍니다.` : '',
+    sources.size > 1 ? '호가와 실거래가가 섞여 있습니다. 기준이 다른 값끼리는 그대로 견주기 어렵습니다.' : '',
+    '평단가는 공급면적(㎡)을 넣은 매물만 계산합니다.',
+    PriceCalc.DISCLAIMER,
+  ].filter(Boolean).map((t) => `<div>${t}</div>`).join('');
+
+  return `
+    <div class="compare-scroll">
+      <table class="compare-table">
+        <thead><tr><th scope="row">단지</th>${headCells}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <div class="compare-legend">${legend}</div>`;
+}
+
+// 비교 화면(하단 메뉴 "비교"): 모든 임장의 매물 기록을 한 표에서 견준다.
+async function renderCompareView() {
+  const sessions = await Storage.getSessions();
+  const markers = await Storage.getAllMarkers();
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  State.compareEntries = markers
+    .filter((m) => m.type === 'apt' && sessionById.has(m.sessionId))
+    .map((m) => ({ marker: m, session: sessionById.get(m.sessionId) }));
+
+  // 지역 · 정렬 선택 상자. 고른 값은 다시 그려도 유지한다.
+  const regionSel = document.getElementById('compare-region');
+  const sortSel   = document.getElementById('compare-sort');
+  const prevRegion = regionSel.value;
+  const regions = [...new Set(State.compareEntries.map((e) => sessionRegionName(e.session)).filter(Boolean))].sort();
+  regionSel.innerHTML = ['<option value="">전체 지역</option>']
+    .concat(regions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`))
+    .join('');
+  regionSel.value = regions.includes(prevRegion) ? prevRegion : '';
+  if (sortSel.options.length === 0) {
+    sortSel.innerHTML = Object.entries(Compare.SORT_KEYS)
+      .map(([key, cfg]) => `<option value="${key}">${cfg.label}</option>`)
+      .join('');
+  }
+
+  renderCompareTable();
+}
+
+function renderCompareTable() {
+  const wrap = document.getElementById('compare-table-wrap');
+  const csvBtn = document.getElementById('btn-compare-csv');
+  const region = document.getElementById('compare-region').value;
+  const sortKey = document.getElementById('compare-sort').value;
+
+  const entries = region
+    ? State.compareEntries.filter((e) => sessionRegionName(e.session) === region)
+    : State.compareEntries;
+  State.compareColumns = Compare.sortColumns(Compare.buildColumns(entries, Regulations.todayString()), sortKey);
+
+  csvBtn.hidden = State.compareColumns.length === 0;
+  if (State.compareColumns.length === 0) {
+    wrap.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">📊</div>
+        <p>비교할 매물 기록이 없어요.<br>임장 중 <b>+ 기록 추가 → 🏠 매물</b>에<br>매매가 · 전세가를 남기면 여기서 견줄 수 있어요.</p>
+      </div>`;
+    return;
+  }
+  wrap.innerHTML = buildCompareTableHtml(State.compareColumns);
+}
+
+// 상세보기 화면: 이 임장에서 남긴 매물이 2개 이상이면 그 자리에서 비교표를 보여준다.
+function renderDetailCompare() {
+  const section = document.getElementById('detail-compare-section');
+  const session = State.currentDetailSession;
+  if (!section || !session) return;
+
+  const entries = State.currentDetailMarkers.map((marker) => ({ marker, session }));
+  const columns = Compare.buildColumns(entries, Regulations.todayString());
+  section.hidden = columns.length < 2;
+  document.getElementById('detail-compare-wrap').innerHTML = columns.length < 2 ? '' : buildCompareTableHtml(columns);
+}
+
+// 비교표의 단지 이름을 누르면: 비교 화면에서는 그 임장의 상세보기로, 상세보기에서는 지도의 그 기록으로 간다.
+function handleCompareHeadClick(btn) {
+  if (State.currentView === 'detail') {
+    const m = State.currentDetailMarkers.find((mk) => mk.id === btn.dataset.markerId);
+    if (m) {
+      MapManager.panDetailTo(m.lat, m.lng);
+      showDetailMarkerPopup(m);
+    }
+    return;
+  }
+  openDetailView(btn.dataset.sessionId, 'compare');
+}
+
+function handleExportCompareCsv() {
+  if (State.compareColumns.length === 0) return;
+  const blob = new Blob([Compare.toCsv(State.compareColumns)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `imgangr-apt-compare-${Regulations.todayString()}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('매물 비교표를 CSV 파일로 저장했습니다.', 'success');
 }
 
 function blobToDataUrl(blob) {
@@ -978,6 +1351,7 @@ function bindEvents() {
     btn.addEventListener('click', async () => {
       const view = btn.dataset.view;
       if (view === 'records') await renderRecords();
+      if (view === 'compare') await renderCompareView();
       showView(view);
     });
   });
@@ -1013,6 +1387,17 @@ function bindEvents() {
     tab.addEventListener('click', () => switchMarkerTab(tab.dataset.type));
   });
 
+  // 좋음 · 보통 · 나쁨 / S · A · B · C 토글 (모달을 열 때마다 새로 그리므로 위임으로 받는다)
+  document.getElementById('modal-marker').addEventListener('click', (e) => {
+    const btn = e.target.closest('.level-btn');
+    if (btn) handleLevelToggleClick(btn);
+  });
+
+  // 매물 탭: 가격 · 면적을 입력하는 동안 바로 계산
+  ['marker-apt-size', 'marker-apt-price', 'marker-apt-jeonse'].forEach((id) => {
+    document.getElementById(id).addEventListener('input', updateAptCalcBox);
+  });
+
   // 사진 입력
   document.getElementById('input-photo').addEventListener('change', (e) => {
     handlePhotoSelect(e.target.files);
@@ -1034,8 +1419,24 @@ function bindEvents() {
 
   // 상세 뷰 뒤로가기
   document.getElementById('btn-detail-back').addEventListener('click', async () => {
+    if (State.detailReturnView === 'compare') {
+      await renderCompareView();
+      showView('compare');
+      return;
+    }
     await renderRecords();
     showView('records');
+  });
+
+  // 매물 비교
+  document.getElementById('compare-region').addEventListener('change', renderCompareTable);
+  document.getElementById('compare-sort').addEventListener('change', renderCompareTable);
+  document.getElementById('btn-compare-csv').addEventListener('click', handleExportCompareCsv);
+  ['compare-table-wrap', 'detail-compare-wrap'].forEach((id) => {
+    document.getElementById(id).addEventListener('click', (e) => {
+      const btn = e.target.closest('.compare-col-head');
+      if (btn) handleCompareHeadClick(btn);
+    });
   });
 
   // 기록 검색
@@ -1072,6 +1473,7 @@ async function init() {
   try {
     await Storage.init();
     bindEvents();
+    renderGradeCriteria();
     await renderHome();
     showView('home');
   } catch (e) {

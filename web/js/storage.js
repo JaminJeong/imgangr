@@ -126,6 +126,16 @@ const Storage = {
   },
 
   /**
+   * 모든 세션의 마커 조회 (매물 비교처럼 임장을 넘나들어 볼 때 사용)
+   * @returns {Promise<Array>} 마커 배열 (시간순 정렬)
+   */
+  async getAllMarkers() {
+    const tx = this.db.transaction('markers', 'readonly');
+    const markers = await promisifyRequest(tx.objectStore('markers').getAll());
+    return markers.sort((a, b) => a.timestamp - b.timestamp);
+  },
+
+  /**
    * 마커 삭제
    * @param {string} id - 마커 ID
    * @returns {Promise} 삭제 완료 Promise

@@ -82,7 +82,11 @@ web/
 └── js/
     ├── storage.js      # [Data Layer] IndexedDB Promise 래퍼 인터페이스
     ├── config.js       # [Data Layer] 브이월드 API 키 등 localStorage 기반 로컬 설정
-    ├── checklist.js    # [Data Layer] 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA)
+    ├── checklist.js    # [Data Layer] 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA), 3단 평가 값
+    ├── grades.js       # [Data Layer] 입지 등급(S~C) 항목과 기준표
+    ├── regulations.js  # [Data Layer] 규제지역 데이터와 조회 (순수 함수)
+    ├── priceCalc.js    # [Service Layer] 가격 해석 · 평단가/전세가율/갭 계산 · 표기 · 입력 검증 (순수 함수)
+    ├── compare.js      # [Service Layer] 매물 비교표 모델 · 정렬 · CSV (순수 함수)
     ├── tracker.js      # [Service Layer] GPS 트래커, 필터링, Haversine 거리 계산
     ├── mapManager.js   # [Service Layer] Leaflet.js 지도 인스턴스 라이프사이클 관리
     ├── backup.js       # [Service Layer] 파일 백업/복원, 로컬 폴더 저장, Web Share 공유
@@ -96,7 +100,7 @@ web/
 - **주요 메서드**:
   - `init()`: DB 오픈 및 오브젝트 스토어/인덱스 생성
   - `saveSession(session)`, `getSessions()`, `getSession(id)`, `deleteSession(id)`
-  - `saveMarker(marker)`, `getMarkersBySession(sessionId)`, `deleteMarker(id)`
+  - `saveMarker(marker)`, `getMarkersBySession(sessionId)`, `getAllMarkers()`, `deleteMarker(id)`
 
 #### 2) `tracker.js` (`Tracker` 객체)
 - **책임**: Geolocation API 관리, 좌표 필터링, 거리/시간 포맷팅
@@ -122,16 +126,37 @@ web/
 
 #### 4) `checklist.js` (`APT_CHECKLIST_SCHEMA` 배열)
 - **책임**: 🏢 단지 체크리스트 탭의 항목 정의를 데이터로 선언 (UI는 `app.js`가 이 스키마로부터 동적으로 그린다)
-- **구조**: 그룹(`key`, `title`) 배열이며, 그룹은 텍스트/선택 입력 필드 배열(`fields`) 또는 체크박스 항목 배열(`checks`) 중 하나를 가진다.
+- **구조**: 그룹(`key`, `title`) 배열이며, 그룹은 텍스트/선택 입력 필드 배열(`fields`) 또는 평가 항목 배열(`checks`) 중 하나를 가진다.
+- **3단 평가**: 평가 항목은 `CHECK_LEVELS`(좋음 `good` · 보통 `mid` · 나쁨 `bad`) 중 하나로 저장하고, 고르지 않은 항목은 저장하지 않는다. `normalizeCheckValue()`가 예전 체크박스 기록(`true`/`false`)을 `good`/미평가로 읽고, `countCheckLevels()`가 요약 개수를 센다.
   - `basic`(단지 기본 정보, `fields`), `exterior`/`community`/`location`/`environment`(각각 `checks`)
 - 상세 항목 구성 근거는 [사용법 가이드 – 단지 체크리스트](usage.md#단지-체크리스트) 참고.
 
-#### 5) `app.js` (`State` & UI 컨트롤러)
+#### 5) 계산 · 규제 · 비교 모듈 (순수 함수)
+
+apt_report 저장소의 규칙을 옮긴 모듈들이다(배경: [apt-report-review.md](apt-report-review.md)). DOM 을 만지지 않는 순수 함수라서 `tests/` 에서 Node 로 바로 테스트한다. 각 파일 끝의 `module.exports` 는 테스트용이고, 브라우저에서는 전역 객체로 쓴다.
+
+- **`priceCalc.js` (`PriceCalc`)**
+  - `parsePrice(text)`: `"15억 5,000"` · `"15.5억"` · `"8억5천"` · `"155000"` · `"5,500만"` → 만원 단위 숫자. 읽지 못하면 `null`
+  - `pricePerPyeong(sale, supplyM2)`, `jeonseRatio(sale, jeonse)`, `gap(sale, jeonse)`, `summarize(aptData)`
+  - `validate(sale, jeonse)`: 입력 실수 경고 문구 배열 (전세 ≥ 매매, 자릿수 의심)
+  - `findBest(items, 'min'|'max')`: 최적값을 가진 key 집합 (동률 모두, 후보 2개 미만이면 빈 집합)
+  - `formatEok`, `formatManwon`, `formatPerPyeong`, `formatPercent`, `formatM2WithPyeong`, `formatSize`
+- **`regulations.js` (`Regulations`)**
+  - `match(regionName)`: 자유 입력 지역명 → 규제 데이터의 지역 (`"분당"` → `"성남시 분당구"`)
+  - `forRegion(regionName, date)`: `{ region, active, lapsed }` — 유효한 규제와, 데이터상 만료일이 지난 규제
+  - `isToh(regionName, date)`, `expiringSoon(regionNames, date, within)`, `formatBadge(row)`
+  - 데이터는 파일 위쪽 `REGULATION_GROUPS` 에 있다. 지정이 연장 · 해제되면 여기를 고친다.
+- **`compare.js` (`Compare`)**
+  - `buildColumns(entries, today)`: `{ marker, session }` 목록 → 비교표의 열 (지표 · 규제 상태 포함)
+  - `sortColumns(columns, sortKey)`, `bestValues(columns)`(토허 지역 매물은 갭 최소에서 제외), `toCsv(columns)`
+- **`grades.js`**: `LOCATION_GRADE_ITEMS`(항목과 기준표), `normalizeGrades()`
+
+#### 6) `app.js` (`State` & UI 컨트롤러)
 - **책임**: 전역 상태 관리, 뷰 라우팅, 폼 유효성 검사, 모달 제어, DOM 렌더링
 - **전역 상태 (`State`)**:
   ```javascript
   const State = {
-    currentView: 'home',           // 현재 활성 뷰 ('home' | 'track' | 'records' | 'detail')
+    currentView: 'home',           // 현재 활성 뷰 ('home' | 'track' | 'records' | 'compare' | 'detail')
     activeSession: null,          // 현재 진행 중인 세션 데이터
     trackingActive: false,        // 트래킹 동작 여부
     trackingPaused: false,        // 일시정지 여부
@@ -144,6 +169,9 @@ web/
     audioChunks: [],              // 오디오 데이터 청크
     isRecordingAudio: false,      // 녹음 진행 여부
     markerModalMode: 'track',     // 'track' | 'detail' — 기록 추가 모달이 진행 중 임장(GPS 버튼/지도 탭)인지, 지난 기록 상세보기(지도 탭)인지 구분
+    compareEntries: [],           // 비교 화면에 올린 { marker, session } 목록 (모든 임장의 매물 기록)
+    compareColumns: [],           // 지금 비교표에 보이는 열 (CSV 내보내기 대상)
+    detailReturnView: 'records',  // 상세보기에서 ← 를 눌렀을 때 돌아갈 화면 ('records' | 'compare')
   };
   ```
 - **`openMarkerModal({ mode, pos })`**: 기록 추가 모달을 여는 단일 진입점. `mode`가 `'track'`이면 현재 세션에, `'detail'`이면 상세보기 중인 세션에 마커를 추가한다. `pos`를 생략하면(추적 화면의 `+ 기록 추가` 버튼) 현재 GPS 좌표를, 지정하면(지도 탭) 그 좌표를 사용하고 임시 핀을 보여준다.
@@ -169,12 +197,18 @@ web/
 ### 5.3 6가지 현장 마커 탭 인터페이스
 1. **📝 메모 (`note`)**: 텍스트 빠른 입력
 2. **📸 사진 (`photo`)**: 다중 이미지 파일 프리뷰 및 DataURL 변환. 저장 시 지도 핀 자체가 사진 썸네일로 렌더링되어 위치와 이미지를 직접 연결한다 (`MapManager._makeMarkerIcon`).
-3. **🏠 매물 (`apt`)**: 단지명, 동, 층, 평형, 매매가, 전세가, 방향, 특이사항 입력 폼
-4. **🏢 단지체크 (`checklist`)**: `checklist.js`의 `APT_CHECKLIST_SCHEMA`로부터 동적으로 렌더링되는 폼(`renderChecklistForm()`). 기본정보 입력 필드 + 4개 항목군 체크박스(총 17개) + 자유 메모로 구성.
-5. **⭐ 평가 (`rate`)**: 교통, 학군, 편의시설, 소음, 주차, 일조량, 조망 7대 항목 5점 척도 슬라이더
+3. **🏠 매물 (`apt`)**: 단지명, 동, 층, 공급면적(㎡), 매매가, 전세가, 가격 구분, 방향, 특이사항 입력 폼. 가격 · 면적의 `input` 이벤트마다 `updateAptCalcBox()`가 평단가 · 전세가율 · 갭과 입력 실수 경고를 다시 그린다.
+4. **🏢 단지체크 (`checklist`)**: `checklist.js`의 `APT_CHECKLIST_SCHEMA`로부터 동적으로 렌더링되는 폼(`renderChecklistForm()`). 기본정보 입력 필드 + 4개 항목군 3단 토글(총 19개) + 자유 메모로 구성. 토글은 `buildLevelToggle()`이 만드는 `aria-pressed` 버튼 묶음이고, 모달에 건 클릭 위임(`handleLevelToggleClick`)으로 처리한다.
+5. **⭐ 평가 (`rate`)**: 교통, 학군, 편의시설, 소음, 주차, 일조량, 조망 7대 항목 5점 척도 슬라이더 + 입지 등급 토글(`renderGradeForm()`, 체크리스트와 같은 토글 부품)
 6. **🎙️ 음성 (`voice`)**: 원터치 녹음 시작/중지 및 녹음 시간 카운터, 오디오 재생 프리뷰
 
-### 5.4 지도 탭으로 위치 지정 (Tap-to-Pin)
+### 5.4 매물 비교표와 규제 배지
+- **비교 화면**(`#view-compare`, 하단 메뉴 `비교`): `renderCompareView()`가 `Storage.getAllMarkers()`로 모든 임장의 매물 마커를 모으고, `renderCompareTable()`이 지역 필터 · 정렬을 적용해 `buildCompareTableHtml(columns)`로 그린다. 같은 함수를 상세보기의 "이 임장의 매물 비교"(`renderDetailCompare()`, 매물 2개 이상일 때)도 쓴다.
+- 표는 매물이 열, 지표가 행이다. 행 머리는 `position: sticky`로 왼쪽에 고정한다. 최적값은 색만으로 알리지 않고 ★ + 테두리 + 굵기로 표시한다.
+- **규제 배지**: `buildRegChipsHtml(regionName)`이 추적 헤더 · 상세 헤더 · 임장 카드 · 비교표에 같은 배지를 그린다. 데이터상 만료일이 지난 규제는 점선 배지(`.reg-chip.lapsed`)로 구분한다.
+- 사용자 입력(단지명 · 지역명 · 메모)은 항상 `escapeHtml()`을 거쳐 넣는다.
+
+### 5.5 지도 탭으로 위치 지정 (Tap-to-Pin)
 - 추적 지도(`#track-map`)와 상세보기 지도(`#detail-map`) 모두 Leaflet의 `map.on('click', ...)`으로 탭 좌표를 받아 기록 추가 모달을 연다. 마커 아이콘에는 `bubblingMouseEvents: false`를 지정해, 기존 마커를 탭했을 때 지도 클릭 이벤트가 중복 발생하지 않도록 한다.
 - 좌표가 지정되면 `MapManager.showPendingPin()`이 맥동 애니메이션(`.map-pending-pin`, 기존 `.btn-record.recording`과 동일한 `@keyframes pulse` 재사용)의 임시 핀을 그려 저장 전 위치를 시각적으로 확인시켜 준다. 모달을 닫거나 저장하면 `clearPendingPin()`으로 제거된다.
 - 상세보기 지도에서 탭하면 `openMarkerModal({ mode: 'detail', pos })`가 호출되어, 이미 종료된 세션에도 새 마커를 추가할 수 있다. 저장된 마커는 `MapManager.addDetailMarker()`로 지도에, 삭제 시 `removeDetailMarker()`로 지도에서 제거된다.

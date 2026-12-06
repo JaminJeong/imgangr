@@ -63,7 +63,7 @@
           <div class="m-phone-card"></div>
           <button class="m-hot" data-hot="recent" style="top:72px;right:6px">4</button>
         </div>
-        <div class="m-phone-nav"><span>🏠 홈</span><span>📋 기록</span><span>📖 매뉴얼</span></div>
+        <div class="m-phone-nav"><span>🏠 홈</span><span>📋 기록</span><span>📊 비교</span><span>📖 매뉴얼</span></div>
         <button class="m-hot" data-hot="nav" style="bottom:6px;left:50%;transform:translateX(-50%)">5</button>
       </div>
       <div class="m-explain" id="m-explain" aria-live="polite"></div>
@@ -75,6 +75,7 @@
         <tr><td><b>홈</b></td><td>하단 <code>홈</code></td><td>누적 통계, 새 임장 시작, 최근 기록 5건</td></tr>
         <tr><td><b>추적</b></td><td>새 임장 시작 후 자동</td><td>실시간 경로, 경과 시간·이동 거리, 기록 추가/일시정지/완료</td></tr>
         <tr><td><b>기록</b></td><td>하단 <code>기록</code></td><td>전체 목록, 지역명 검색, 삭제</td></tr>
+        <tr><td><b>비교</b></td><td>하단 <code>비교</code></td><td>모든 임장의 매물을 한 표에서 비교, CSV로 내보내기</td></tr>
         <tr><td><b>상세</b></td><td>기록 카드 탭</td><td>경로 지도, 통계, 현장 기록 타임라인</td></tr>
         <tr><td><b>설정 · 백업</b></td><td>홈 우측 상단 <code>⚙️</code></td><td>파일 저장/복원, 공유</td></tr>
         <tr><td><b>매뉴얼</b></td><td>하단 <code>매뉴얼</code></td><td>지금 보고 있는 이 페이지</td></tr>
@@ -124,12 +125,15 @@
       </div>
       <div class="m-panel" data-panel="apt">
         <p>방문한 단지의 매물 정보를 구조화해 남깁니다.</p>
-        <ul class="m-fields"><li>단지명</li><li>동</li><li>층</li><li>평형(㎡)</li><li>방향</li><li>매매가</li><li>전세가</li><li>특이사항</li></ul>
+        <ul class="m-fields"><li>단지명</li><li>동</li><li>층</li><li>공급면적(㎡)</li><li>방향</li><li>매매가</li><li>전세가</li><li>가격 구분</li><li>특이사항</li></ul>
+        <p>공급면적 · 매매가 · 전세가를 적으면 <b>평단가 · 전세가율 · 갭</b>이 바로 계산됩니다. 가격은 <code>15억 5,000</code>, <code>15.5억</code>, <code>155000</code>(만원) 어느 쪽으로 적어도 됩니다. 전세가가 매매가보다 크거나 자릿수가 이상하면 경고가 뜹니다.</p>
+        <p>이렇게 남긴 매물은 하단 <b>비교</b>에서 한 표로 견줄 수 있습니다. ★ 는 평단가 최저 · 전세가율 최고 · 갭 최소입니다.</p>
         <p class="m-rule">저장 조건: 제한 없음. 나중에 구분하기 쉽도록 단지명은 꼭 입력하세요.</p>
       </div>
       <div class="m-panel" data-panel="rate">
         <p>7개 항목을 1~5점으로 채점합니다. 슬라이더를 움직여 보세요.</p>
         <div class="m-rate-demo" id="m-rate-demo"></div>
+        <p>아래쪽 <b>🏅 입지 등급</b>에서 직장 · 교통 · 학군 · 환경 · 공급을 S~C 로 판정할 수도 있습니다(선택). <b>등급 기준 보기</b>를 펼치면 기준표가 나옵니다.</p>
         <p class="m-rule">기본값 3점으로 바로 저장할 수 있습니다. 점수가 높을수록 <b>좋은</b> 쪽으로 일관되게 채점하면 단지 비교가 쉬워집니다.</p>
       </div>
       <div class="m-panel" data-panel="voice">

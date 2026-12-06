@@ -95,7 +95,7 @@ body {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  padding: 8px 20px;
+  padding: 8px 14px;
   border-radius: 10px;
   text-decoration: none;
   transition: color .2s;
@@ -666,23 +666,38 @@ body {
   margin-bottom: 10px;
 }
 .checklist-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 10px 12px;
   margin-bottom: 6px;
   background: var(--bg);
   border-radius: 10px;
+}
+.checklist-item-label {
   font-size: 13.5px;
   line-height: 1.4;
   color: var(--text);
+  margin-bottom: 8px;
+}
+
+/* 좋음 · 보통 · 나쁨처럼 여러 값 중 하나를 고르는 큰 토글 (한 손 조작용, 높이 44px) */
+.level-toggle { display: flex; gap: 6px; }
+.level-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 6px 4px;
+  background: white;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sub);
   cursor: pointer;
+  font-family: inherit;
 }
-.checklist-item input[type="checkbox"] {
-  width: 18px; height: 18px;
-  accent-color: var(--primary);
-  flex-shrink: 0;
-}
+.level-btn[aria-pressed="true"] { color: white; border-color: transparent; }
+.level-btn[aria-pressed="true"][data-level="good"] { background: var(--green); }
+.level-btn[aria-pressed="true"][data-level="mid"]  { background: var(--sub); }
+.level-btn[aria-pressed="true"][data-level="bad"]  { background: var(--red); }
+.level-btn[aria-pressed="true"][data-grade]        { background: var(--primary); }
 
 /* ── 단지 체크리스트 결과(팝업) ──────────────────────────── */
 .checklist-summary {
@@ -934,3 +949,183 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
+
+/* ── 폼 보조 문구 ────────────────────────────────────────── */
+.form-hint {
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.5;
+  margin: -6px 0 14px;
+}
+
+/* ── 매물 시세 자동 계산 ─────────────────────────────────── */
+.calc-box {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+.calc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+.calc-row span:first-child { color: var(--sub); font-weight: 600; }
+.calc-row span:last-child  { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.calc-warn, .calc-note {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.calc-warn { background: #FEF3C7; color: #92400E; }
+.calc-note { background: #FFEDD5; color: #9A3412; }
+
+/* ── 규제지역 배지 · 안내 ────────────────────────────────── */
+.track-title-block { min-width: 0; }
+.reg-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.reg-chips:not(:empty) { margin-top: 4px; }
+.reg-chip {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid #B45309;
+  border-radius: 6px;
+  background: #FFF7ED;
+  color: #9A3412;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* 데이터상 만료일이 지난 규제: 연장 여부를 모르므로 점선 + 회색으로 구분한다 */
+.reg-chip.lapsed {
+  border-style: dashed;
+  border-color: var(--sub);
+  background: var(--bg);
+  color: var(--sub);
+}
+.reg-box, .reg-alert {
+  background: #FFF7ED;
+  border: 1px solid #FED7AA;
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #7C2D12;
+}
+.reg-box b, .reg-alert b { font-weight: 700; }
+.reg-box-foot { margin-top: 6px; font-size: 11.5px; color: #9A3412; }
+
+/* ── 입지 등급 ───────────────────────────────────────────── */
+.grade-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.grade-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.grade-row-label {
+  width: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sub);
+  flex-shrink: 0;
+}
+.grade-row .level-toggle { flex: 1; }
+.grade-criteria { margin-top: 10px; font-size: 12.5px; color: var(--sub); }
+.grade-criteria summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.grade-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.grade-table th, .grade-table td {
+  border: 1px solid var(--border);
+  padding: 6px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.4;
+}
+.grade-table th { background: var(--bg); color: var(--text); white-space: nowrap; }
+.grade-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.grade-badge {
+  padding: 4px 9px;
+  border: 1.5px solid var(--primary);
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary);
+}
+.disclaimer { font-size: 11.5px; color: var(--sub); line-height: 1.5; margin-top: 10px; }
+
+/* ── 매물 비교표 ─────────────────────────────────────────── */
+.compare-controls { display: flex; gap: 8px; }
+.compare-controls .form-select { padding: 10px 12px; font-size: 14px; }
+.compare-body { padding: 16px; }
+.compare-export { width: 100%; margin-top: 12px; }
+.compare-scroll {
+  overflow-x: auto;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.compare-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  width: max-content;
+  min-width: 100%;
+}
+.compare-table th, .compare-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.compare-table tr:last-child th, .compare-table tr:last-child td { border-bottom: none; }
+/* 행 머리(지표 이름)는 가로로 밀어도 왼쪽에 고정한다 */
+.compare-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--card);
+  text-align: left;
+  color: var(--sub);
+  font-weight: 600;
+  border-right: 1px solid var(--border);
+}
+.compare-table thead th {
+  background: var(--bg);
+  vertical-align: top;
+  font-weight: 700;
+  color: var(--text);
+}
+.compare-table thead th[scope="row"] { background: var(--bg); }
+.compare-col-head {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  text-align: right;
+}
+.compare-col-sub { font-size: 11.5px; font-weight: 500; color: var(--sub); margin-top: 2px; }
+.compare-table .reg-chips { justify-content: flex-end; }
+/* 최적값은 색만으로 전하지 않고 테두리 + 굵기 + 표시 글자로 알린다 */
+.compare-table td.best {
+  font-weight: 800;
+  color: var(--primary);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.compare-best-mark { font-size: 11px; margin-left: 4px; }
+.compare-info { cursor: help; margin-left: 4px; color: #9A3412; }
+.compare-legend { font-size: 12px; color: var(--sub); line-height: 1.6; margin-top: 10px; }
+
+/* ── 단지 체크리스트 결과: 3단 집계 ──────────────────────── */
+.checklist-counts { font-size: 13px; color: var(--sub); flex-shrink: 0; }

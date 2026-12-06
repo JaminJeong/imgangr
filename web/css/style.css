@@ -239,9 +239,55 @@ body {
 .track-stat    { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .track-stat-val{ font-weight: 700; color: var(--text); font-size: 15px; }
 
-#track-map {
+.map-wrap {
   flex: 1;
   min-height: 0;
+  position: relative;
+}
+#track-map {
+  position: absolute;
+  inset: 0;
+}
+
+.map-hint {
+  position: absolute;
+  top: 10px; left: 50%;
+  transform: translateX(-50%);
+  background: rgba(17,24,39,.72);
+  color: white;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 400;
+}
+
+/* ── 지도 레이어 토글 버튼 (지적편집도 등) ─────────────────── */
+.btn-map-layer {
+  position: absolute;
+  top: 10px; right: 10px;
+  z-index: 400;
+  background: white;
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  white-space: nowrap;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.btn-map-layer.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
 }
 
 .track-controls {
@@ -333,7 +379,8 @@ body {
 .detail-title-block h2 { font-size: 18px; font-weight: 800; }
 .detail-title-block p  { font-size: 12px; color: var(--sub); }
 
-#detail-map { height: 260px; flex-shrink: 0; }
+.detail-map-wrap { height: 260px; flex-shrink: 0; position: relative; }
+#detail-map { height: 100%; }
 
 .detail-body { flex: 1; overflow-y: auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 
@@ -509,6 +556,7 @@ body {
 .sync-hint code {
   background: var(--bg); padding: 1px 5px; border-radius: 4px;
 }
+.sync-hint a { color: var(--primary); font-weight: 600; }
 .sync-btn-row {
   display: flex; gap: 8px; margin-top: 8px;
 }
@@ -607,6 +655,75 @@ body {
   font-weight: 700;
   color: var(--primary);
 }
+
+/* ── 단지 체크리스트 ─────────────────────────────────────── */
+.checklist-group { margin-bottom: 20px; }
+.checklist-group:last-child { margin-bottom: 0; }
+.checklist-group-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: var(--bg);
+  border-radius: 10px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text);
+  cursor: pointer;
+}
+.checklist-item input[type="checkbox"] {
+  width: 18px; height: 18px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+/* ── 단지 체크리스트 결과(팝업) ──────────────────────────── */
+.checklist-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.checklist-summary-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.checklist-summary-bar {
+  flex: 1;
+  height: 8px;
+  background: var(--bg);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.checklist-summary-fill {
+  height: 100%;
+  background: var(--green);
+  border-radius: 4px;
+  transition: width .4s;
+}
+.checklist-result-group { margin-bottom: 12px; }
+.checklist-result-group:last-child { margin-bottom: 0; }
+.checklist-result-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.checklist-result-item {
+  font-size: 13.5px;
+  padding: 3px 0;
+  color: var(--text);
+}
+.checklist-result-item.no { color: var(--sub); }
 
 /* ── 음성 녹음 ───────────────────────────────────────────── */
 .voice-section { text-align: center; padding: 8px 0; }
@@ -735,6 +852,35 @@ body {
   font-size: 18px;
   box-shadow: 0 3px 10px rgba(0,0,0,.30);
   border: 2px solid white;
+  position: relative;
+}
+
+/* 사진 핀: 지도 위에서 바로 사진을 보여줘서 위치와 이미지를 연결한다 */
+.map-marker-photo {
+  background-size: cover;
+  background-position: center;
+  color: transparent;
+}
+.map-marker-photo::after {
+  content: '📸';
+  position: absolute;
+  bottom: -4px; right: -4px;
+  width: 17px; height: 17px;
+  border-radius: 50%;
+  background: white;
+  font-size: 10px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+}
+
+/* 지도를 탭해 위치를 지정했을 때, 저장 전까지 보여주는 임시 핀 */
+.map-pending-pin {
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 3px solid white;
+  box-shadow: 0 0 0 0 rgba(239,68,68,.5);
+  animation: pulse 1.4s infinite;
 }
 
 .start-dot, .end-dot {

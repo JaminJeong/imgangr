@@ -20,12 +20,109 @@ const State = {
   activeMarkerType: 'note',
   photoDataUrls: [],
   savedAudioBlob: null,
+  markerModalMode: 'track', // 'track' | 'detail' — 기록 추가가 진행 중 임장인지, 지난 기록 상세보기인지
+  cadastralOn: { track: false, detail: false }, // 지적편집도 토글 상태 (지도별로 별도 관리)
 };
 
 const MARKER_APT_FIELD_IDS = [
   'marker-apt-complex', 'marker-apt-dong', 'marker-apt-floor', 'marker-apt-size',
   'marker-apt-price', 'marker-apt-jeonse', 'marker-apt-direction', 'marker-apt-notes',
 ];
+
+function checklistFieldId(groupKey, fieldKey) {
+  return `checklist-${groupKey}-${fieldKey}`;
+}
+
+// 단지 체크리스트 폼을 스키마로부터 매번 새로 그려서, 모달을 열 때마다 빈 상태로 초기화한다.
+function renderChecklistForm() {
+  const container = document.getElementById('checklist-form-container');
+  if (!container) return;
+
+  container.innerHTML = APT_CHECKLIST_SCHEMA.map((group) => {
+    if (group.fields) {
+      const fieldsHtml = group.fields.map((f) => {
+        const id = checklistFieldId(group.key, f.key);
+        if (f.type === 'select') {
+          const options = ['<option value="">선택</option>']
+            .concat(f.options.map((o) => `<option>${o}</option>`))
+            .join('');
+          return `
+            <div class="form-group">
+              <label class="form-label">${f.label}</label>
+              <select class="form-select" id="${id}">${options}</select>
+            </div>`;
+        }
+        return `
+          <div class="form-group">
+            <label class="form-label">${f.label}</label>
+            <input type="text" class="form-input" id="${id}" placeholder="${f.placeholder || ''}" />
+          </div>`;
+      }).join('');
+      return `
+        <div class="checklist-group">
+          <div class="checklist-group-title">${group.title}</div>
+          ${fieldsHtml}
+        </div>`;
+    }
+
+    const checksHtml = group.checks.map((c) => {
+      const id = checklistFieldId(group.key, c.key);
+      return `
+        <label class="checklist-item" for="${id}">
+          <input type="checkbox" id="${id}" />
+          <span>${c.label}</span>
+        </label>`;
+    }).join('');
+    return `
+      <div class="checklist-group">
+        <div class="checklist-group-title">${group.title}</div>
+        ${checksHtml}
+      </div>`;
+  }).join('');
+}
+
+// ── 지적편집도 토글 (네이버/카카오 지도의 지적편집도 버튼과 동일한 기능) ──
+
+function toggleCadastralLayer(mapKind) {
+  const apiKey = Config.getVworldApiKey();
+  if (!apiKey) {
+    showToast('지적편집도를 보려면 설정에서 브이월드 API 키를 먼저 등록해주세요.', 'warning');
+    openSettingsModal();
+    return;
+  }
+
+  const next = !State.cadastralOn[mapKind];
+  State.cadastralOn[mapKind] = next;
+  MapManager.setCadastralVisible(mapKind, next, apiKey);
+
+  const btnId = mapKind === 'detail' ? 'btn-toggle-cadastral-detail' : 'btn-toggle-cadastral-track';
+  const btn = document.getElementById(btnId);
+  if (btn) btn.classList.toggle('active', next);
+}
+
+function resetCadastralToggle(mapKind) {
+  State.cadastralOn[mapKind] = false;
+  const btnId = mapKind === 'detail' ? 'btn-toggle-cadastral-detail' : 'btn-toggle-cadastral-track';
+  const btn = document.getElementById(btnId);
+  if (btn) btn.classList.remove('active');
+}
+
+function collectChecklistData() {
+  const info = {};
+  const checks = {};
+  APT_CHECKLIST_SCHEMA.forEach((group) => {
+    (group.fields || []).forEach((f) => {
+      const el = document.getElementById(checklistFieldId(group.key, f.key));
+      const val = el ? el.value.trim() : '';
+      if (val) info[f.key] = val;
+    });
+    (group.checks || []).forEach((c) => {
+      const el = document.getElementById(checklistFieldId(group.key, c.key));
+      checks[`${group.key}.${c.key}`] = !!(el && el.checked);
+    });
+  });
+  return { info, checks };
+}
 
 // ── 뷰 전환 ──────────────────────────────────────────────────
 
@@ -162,8 +259,11 @@ function initTrackingSession(regionName, initialPos) {
 
   showView('track');
 
-  // 지도 초기화
-  MapManager.initTrackMap('track-map', initialPos || { lat: 37.5665, lng: 126.9780 });
+  // 지도 초기화 (지도를 탭하면 그 위치에 메모 핀을 추가할 수 있다)
+  MapManager.initTrackMap('track-map', initialPos || { lat: 37.5665, lng: 126.9780 }, (latlng) => {
+    openMarkerModal({ mode: 'track', pos: { lat: latlng.lat, lng: latlng.lng } });
+  });
+  resetCadastralToggle('track');
 
   // 헤더 업데이트
   document.getElementById('track-region-name').textContent = regionName;
@@ -268,18 +368,30 @@ async function endSession() {
 
 // ── 마커 추가 모달 ───────────────────────────────────────────
 
-async function openMarkerModal() {
-  if (!State.activeSession) return;
+async function openMarkerModal(opts = {}) {
+  const mode = opts.mode || 'track';
 
-  // 현재 GPS 좌표
-  let pos = null;
-  if (State.activeSession.route.length > 0) {
-    const last = State.activeSession.route[State.activeSession.route.length - 1];
-    pos = { lat: last.lat, lng: last.lng };
-  } else {
-    try { pos = await Tracker.getCurrentPosition(); } catch (_) {}
+  if (mode === 'track' && !State.activeSession) return;
+  if (mode === 'detail' && !State.currentDetailSession) return;
+
+  State.markerModalMode = mode;
+
+  // 위치 결정: 지도를 탭해 지정한 좌표가 있으면 그 좌표를, 없으면(추적 중 버튼 클릭) 현재 GPS 좌표를 사용
+  let pos = opts.pos || null;
+  if (!pos && mode === 'track') {
+    if (State.activeSession.route.length > 0) {
+      const last = State.activeSession.route[State.activeSession.route.length - 1];
+      pos = { lat: last.lat, lng: last.lng };
+    } else {
+      try { pos = await Tracker.getCurrentPosition(); } catch (_) {}
+    }
   }
   State.pendingMarkerLatLng = pos;
+
+  // 지도를 탭해 지정한 위치라면, 저장 전까지 지도 위에 임시 핀을 보여준다
+  if (opts.pos) {
+    MapManager.showPendingPin(mode, opts.pos.lat, opts.pos.lng);
+  }
 
   // 초기화
   switchMarkerTab('note');
@@ -290,6 +402,8 @@ async function openMarkerModal() {
     s.value = 3;
     s.nextElementSibling.textContent = '3';
   });
+  document.getElementById('marker-checklist-memo').value = '';
+  renderChecklistForm();
   State.photoDataUrls = [];
 
   document.getElementById('modal-marker').classList.add('active');
@@ -297,6 +411,7 @@ async function openMarkerModal() {
 
 function closeMarkerModal() {
   document.getElementById('modal-marker').classList.remove('active');
+  MapManager.clearPendingPin(State.markerModalMode);
   stopAudioRecording();
 }
 
@@ -311,7 +426,9 @@ function switchMarkerTab(type) {
 }
 
 async function saveMarker() {
-  if (!State.activeSession) return;
+  const mode = State.markerModalMode || 'track';
+  const session = mode === 'detail' ? State.currentDetailSession : State.activeSession;
+  if (!session) return;
 
   const type = State.activeMarkerType || 'note';
   const pos  = State.pendingMarkerLatLng;
@@ -323,7 +440,7 @@ async function saveMarker() {
 
   const marker = {
     id: `marker_${Date.now()}`,
-    sessionId: State.activeSession.id,
+    sessionId: session.id,
     type,
     lat: pos.lat,
     lng: pos.lng,
@@ -363,13 +480,32 @@ async function saveMarker() {
     if (!State.savedAudioBlob) { showToast('음성을 녹음해주세요.', 'warning'); return; }
     marker.audioDataUrl = await blobToDataUrl(State.savedAudioBlob);
     State.savedAudioBlob = null;
+
+  } else if (type === 'checklist') {
+    const checklist = collectChecklistData();
+    const memo = document.getElementById('marker-checklist-memo').value.trim();
+    const hasInfo  = Object.keys(checklist.info).length > 0;
+    const hasCheck = Object.values(checklist.checks).some(Boolean);
+    if (!hasInfo && !hasCheck && !memo) {
+      showToast('체크리스트 항목을 하나 이상 입력해주세요.', 'warning');
+      return;
+    }
+    marker.checklist = checklist;
+    marker.checklistMemo = memo;
   }
 
   await Storage.saveMarker(marker);
-  State.activeSession.markerCount = (State.activeSession.markerCount || 0) + 1;
-  await Storage.saveSession(State.activeSession);
+  session.markerCount = (session.markerCount || 0) + 1;
+  await Storage.saveSession(session);
 
-  MapManager.addTrackMarker(marker, (m) => showTrackMarkerDetail(m));
+  if (mode === 'detail') {
+    State.currentDetailMarkers.push(marker);
+    MapManager.addDetailMarker(marker, (m) => showDetailMarkerPopup(m));
+    renderDetailTimeline(State.currentDetailMarkers);
+    document.getElementById('detail-stat-markers').textContent = State.currentDetailMarkers.length;
+  } else {
+    MapManager.addTrackMarker(marker, (m) => showTrackMarkerDetail(m));
+  }
 
   closeMarkerModal();
   showToast('기록이 추가되었습니다.', 'success');
@@ -519,9 +655,13 @@ async function openDetailView(sessionId) {
 
   showView('detail');
 
-  // 지도 초기화 (뷰 전환 후)
+  // 지도 초기화 (뷰 전환 후). 지도를 탭하면 그 위치에 메모 핀을 바로 추가할 수 있다.
   setTimeout(() => {
-    MapManager.initDetailMap('detail-map', session, markers, (m) => showDetailMarkerPopup(m));
+    MapManager.initDetailMap('detail-map', session, markers,
+      (m) => showDetailMarkerPopup(m),
+      (latlng) => openMarkerModal({ mode: 'detail', pos: { lat: latlng.lat, lng: latlng.lng } })
+    );
+    resetCadastralToggle('detail');
   }, 150);
 }
 
@@ -581,6 +721,12 @@ function buildMarkerPreview(m) {
       : '-';
     return `평균 평점 ${avg}점`;
   }
+  if (m.type === 'checklist') {
+    const checks = (m.checklist && m.checklist.checks) || {};
+    const vals = Object.values(checks);
+    const done = vals.filter(Boolean).length;
+    return `🏢 단지 체크 ${done}/${vals.length} 항목 충족`;
+  }
   return '';
 }
 
@@ -635,6 +781,8 @@ function showDetailMarkerPopup(marker) {
     bodyHtml = marker.audioDataUrl
       ? `<audio controls src="${marker.audioDataUrl}" class="popup-audio"></audio>`
       : '<p>음성 파일을 불러올 수 없습니다.</p>';
+  } else if (marker.type === 'checklist') {
+    bodyHtml = buildChecklistPopupHtml(marker);
   }
 
   document.getElementById('popup-icon').textContent  = cfg.emoji;
@@ -656,6 +804,7 @@ async function deleteCurrentMarker() {
 
   await Storage.deleteMarker(id);
   State.currentDetailMarkers = State.currentDetailMarkers.filter((m) => m.id !== id);
+  MapManager.removeDetailMarker(id);
 
   // 세션 마커 수 업데이트
   if (State.currentDetailSession) {
@@ -665,6 +814,7 @@ async function deleteCurrentMarker() {
 
   closeDetailMarkerPopup();
   renderDetailTimeline(State.currentDetailMarkers);
+  document.getElementById('detail-stat-markers').textContent = State.currentDetailMarkers.length;
   showToast('삭제되었습니다.', 'info');
 }
 
@@ -684,6 +834,21 @@ function openSettingsModal() {
   const shareSupported = Backup.isShareSupported();
   document.getElementById('btn-share-backup').hidden = !shareSupported;
   document.getElementById('share-not-supported').hidden = shareSupported;
+
+  document.getElementById('input-vworld-key').value = Config.getVworldApiKey();
+}
+
+function handleSaveVworldKey() {
+  const key = document.getElementById('input-vworld-key').value.trim();
+  if (!key) { showToast('브이월드 인증키를 입력해주세요.', 'warning'); return; }
+  Config.setVworldApiKey(key);
+  showToast('브이월드 API 키를 저장했습니다.', 'success');
+}
+
+function handleClearVworldKey() {
+  Config.setVworldApiKey('');
+  document.getElementById('input-vworld-key').value = '';
+  showToast('브이월드 API 키를 삭제했습니다.', 'info');
 }
 
 function closeSettingsModal() {
@@ -763,6 +928,39 @@ function row(label, value) {
   return `<tr><td class="td-label">${label}</td><td class="td-val">${escapeHtml(value)}</td></tr>`;
 }
 
+function buildChecklistPopupHtml(marker) {
+  const cl = marker.checklist || {};
+  const info = cl.info || {};
+  const checks = cl.checks || {};
+
+  const total = Object.keys(checks).length;
+  const done  = Object.values(checks).filter(Boolean).length;
+  const pct   = total ? Math.round((done / total) * 100) : 0;
+
+  const infoGroup = APT_CHECKLIST_SCHEMA.find((g) => g.key === 'basic');
+  const infoRows = (infoGroup ? infoGroup.fields : [])
+    .filter((f) => info[f.key])
+    .map((f) => row(f.label, info[f.key]))
+    .join('');
+
+  const checkGroups = APT_CHECKLIST_SCHEMA.filter((g) => g.checks).map((g) => {
+    const items = g.checks.map((c) => {
+      const ok = !!checks[`${g.key}.${c.key}`];
+      return `<div class="checklist-result-item ${ok ? 'ok' : 'no'}">${ok ? '✅' : '⬜'} ${escapeHtml(c.label)}</div>`;
+    }).join('');
+    return `<div class="checklist-result-group"><div class="checklist-result-title">${g.title}</div>${items}</div>`;
+  }).join('');
+
+  return `
+    <div class="checklist-summary">
+      <span class="checklist-summary-val">${done}/${total}</span>
+      <div class="checklist-summary-bar"><div class="checklist-summary-fill" style="width:${pct}%"></div></div>
+    </div>
+    ${infoRows ? `<table class="popup-table" style="margin-bottom:12px">${infoRows}</table>` : ''}
+    ${checkGroups}
+    ${marker.checklistMemo ? `<p class="popup-text" style="margin-top:10px">${escapeHtml(marker.checklistMemo)}</p>` : ''}`;
+}
+
 function blobToDataUrl(blob) {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -793,9 +991,13 @@ function bindEvents() {
   });
 
   // 추적 컨트롤
-  document.getElementById('btn-add-marker').addEventListener('click', openMarkerModal);
+  document.getElementById('btn-add-marker').addEventListener('click', () => openMarkerModal({ mode: 'track' }));
   document.getElementById('btn-pause').addEventListener('click', togglePause);
   document.getElementById('btn-end-session').addEventListener('click', confirmEndSession);
+
+  // 지적편집도 토글
+  document.getElementById('btn-toggle-cadastral-track').addEventListener('click', () => toggleCadastralLayer('track'));
+  document.getElementById('btn-toggle-cadastral-detail').addEventListener('click', () => toggleCadastralLayer('detail'));
 
   // 임장 종료 모달
   document.getElementById('btn-cancel-end').addEventListener('click', cancelEndSession);
@@ -844,6 +1046,8 @@ function bindEvents() {
   // 설정 · 백업/공유
   document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
   document.getElementById('btn-close-settings').addEventListener('click', closeSettingsModal);
+  document.getElementById('btn-save-vworld-key').addEventListener('click', handleSaveVworldKey);
+  document.getElementById('btn-clear-vworld-key').addEventListener('click', handleClearVworldKey);
   document.getElementById('btn-export-json').addEventListener('click', handleExportJson);
   document.getElementById('btn-export-folder').addEventListener('click', handleExportToFolder);
   document.getElementById('btn-share-backup').addEventListener('click', handleShareBackup);

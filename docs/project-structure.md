@@ -24,6 +24,7 @@ imgangr/
 │   │   └── style.css           # 모바일 퍼스트 반응형 스타일 & 디자인 시스템 토큰
 │   └── js/
 │       ├── storage.js          # IndexedDB 로컬 영속화 계층
+│       ├── checklist.js        # 단지 체크리스트 항목 스키마 (APT_CHECKLIST_SCHEMA)
 │       ├── tracker.js          # Geolocation 기반 GPS 추적 및 거리 계산
 │       ├── mapManager.js       # Leaflet.js 지도 엔진 인스턴스 관리
 │       ├── backup.js           # 파일 백업/복원, 로컬 폴더 저장, 공유하기
@@ -38,6 +39,7 @@ imgangr/
 │   ├── backend.md              # 백엔드 & 인프라 기술 명세서
 │   ├── backup-and-deploy.md    # 배포 및 데이터 백업/공유 가이드
 │   ├── mobile-ui-plan.md       # 모바일 UI 개선 기획서
+│   ├── price-data-sources.md   # 아파트 실거래가·호가·주택 통계 데이터 소스 조사
 │   ├── glossary.md             # 비전공자를 위한 용어 설명서
 │   └── project-structure.md    # 프로젝트 구조 (본 문서)
 │
@@ -71,8 +73,9 @@ imgangr/
 | `.nojekyll` | GitHub Pages 배포 시 Jekyll 처리를 건너뛰도록 하는 빈 마커 파일 |
 | `css/style.css` | CSS Custom Properties 기반 디자인 토큰, Flex/Grid 레이아웃, 모바일 바텀시트 및 반응형 스타일 |
 | `js/storage.js` | 브라우저 `IndexedDB`(`imgangr_db`)를 Promise 기반으로 래핑한 로컬 CRUD 데이터 계층 |
+| `js/checklist.js` | 🏢 단지 체크리스트 탭의 항목(기본정보/외관·관리/커뮤니티/입지/조망) 스키마 정의 |
 | `js/tracker.js` | `navigator.geolocation` 위치 수신, 50m 노이즈 필터, 3m 이동 필터, Haversine 거리 계산 |
-| `js/mapManager.js` | `Leaflet.js` 기반 지도 생성, 실시간 경로 폴리라인 렌더링, 커스텀 마커 핀 제어 |
+| `js/mapManager.js` | `Leaflet.js` 기반 지도 생성, 실시간 경로 폴리라인 렌더링, 커스텀 마커 핀 제어(사진 썸네일 핀, 지도 탭 임시 핀 포함) |
 | `js/backup.js` | 백업 파일 조립/복원, 다운로드·File System Access API 로컬 폴더 저장, Web Share API 공유 |
 | `js/app.js` | 앱 전역 상태(`State`) 관리, 화면 전환, 녹음/사진 미디어 처리, 폼 검증, 이벤트 바인딩 |
 
@@ -88,5 +91,6 @@ imgangr/
 | [`backend.md`](backend.md) | 현재의 Nginx/Docker 서빙 구조 분석, HTTPS 배포 가이드, v2 클라우드 백엔드 설계 |
 | [`backup-and-deploy.md`](backup-and-deploy.md) | GitHub Pages 배포 방법, 파일 백업/복원, 로컬 폴더 저장, 메일 등으로 공유 |
 | [`mobile-ui-plan.md`](mobile-ui-plan.md) | 데스크톱 프레임 처리, Safe Area(노치/홈 인디케이터) 대응 등 모바일 UI 개선 내역 |
+| [`price-data-sources.md`](price-data-sources.md) | 실거래가·단지 기본정보·공시가격·주택 통계 공식 API 및 호가(매물가) 관련 유료/비공식 서비스 조사 |
 | [`glossary.md`](glossary.md) | 비전공자/입문자를 위한 프론트엔드 & 백엔드 핵심 용어 설명 및 일상 비유 |
 | [`project-structure.md`](project-structure.md) | 저장소 전체 파일/폴더 트리 및 구성 요소별 책임 명세 (본 문서) |

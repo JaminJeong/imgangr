@@ -124,20 +124,26 @@
           └─► [storage.js] saveSession() 주기적 로컬 백업
 ```
 
-### 4.2 현장 마커 등록 (메모·사진·매물·평가·음성)
+### 4.2 현장 마커 등록 (메모·사진·매물·단지체크리스트·평가·음성)
 
 ```
-[사용자] 지도 화면에서 "+ 기록 추가" 탭 선택 및 내용 입력
+[사용자] "+ 기록 추가" 탭 선택 (또는 지도를 직접 탭)하여 위치/내용 입력
+   │
+   ├─ GPS 버튼: openMarkerModal({ mode:'track' })  → 현재 GPS 좌표 사용
+   └─ 지도 탭:  openMarkerModal({ mode, pos })      → 탭한 좌표 사용, showPendingPin()으로 임시 핀 표시
    │
    ▼
 [app.js] saveMarker()
-   ├─ 현재 GPS 좌표(pendingMarkerLatLng) 캡처
-   ├─ 미디어 데이터(사진/음성) DataURL 인코딩
+   ├─ 위치(pendingMarkerLatLng) 확정 — GPS 좌표 또는 지도 탭 좌표
+   ├─ 미디어 데이터(사진/음성) DataURL 인코딩, 체크리스트는 checklist.js 스키마 기준으로 수집
    ├─ Marker 객체 구성 (type별 특화 필드 포함)
    ├─► [storage.js] Storage.saveMarker(marker)
-   ├─► [mapManager.js] MapManager.addTrackMarker(marker) (지도에 핀 생성)
+   ├─► [mapManager.js] MapManager.addTrackMarker(marker) 또는 addDetailMarker(marker)
+   │     (사진 타입은 이모지 대신 사진 썸네일을 핀으로 렌더링)
    └─► 세션 마커 카운트(markerCount) 증가 및 Storage.saveSession()
 ```
+
+> 💡 `mode: 'detail'`인 경우(완료된 세션의 상세보기 지도를 탭한 경우) `State.currentDetailSession`을 대상으로 동일한 흐름이 적용되어, 종료된 임장에도 새 기록을 추가할 수 있습니다.
 
 ### 4.3 임장 종료 및 복기
 

@@ -13,6 +13,12 @@ const Tracker = {
   onPositionUpdate: null,
   onError: null,
 
+  /**
+   * 위치 추적 시작
+   * @param {function} onPositionUpdate - 위치 업데이트 콜백 함수
+   * @param {function} onError - 오류 처리 콜백 함수
+   * @returns {boolean} 시작 성공 여부
+   */
   start(onPositionUpdate, onError) {
     this.route = [];
     this.onPositionUpdate = onPositionUpdate;
@@ -31,6 +37,10 @@ const Tracker = {
     return true;
   },
 
+  /**
+   * 위치 추적 중지
+   * @returns {array} 추적된 경로 배열
+   */
   stop() {
     if (this.watchId !== null) {
       navigator.geolocation.clearWatch(this.watchId);
@@ -39,6 +49,9 @@ const Tracker = {
     return [...this.route];
   },
 
+  /**
+   * 위치 추적 일시정지
+   */
   pause() {
     if (this.watchId !== null) {
       navigator.geolocation.clearWatch(this.watchId);
@@ -46,6 +59,11 @@ const Tracker = {
     }
   },
 
+  /**
+   * 위치 추적 재개
+   * @param {function} onPositionUpdate - 위치 업데이트 콜백 함수
+   * @param {function} onError - 오류 처리 콜백 함수
+   */
   resume(onPositionUpdate, onError) {
     this.onPositionUpdate = onPositionUpdate;
     this.onError = onError;
@@ -56,6 +74,10 @@ const Tracker = {
     );
   },
 
+  /**
+   * 위치 정보 처리
+   * @param {object} pos - 위치 정보 객체
+   */
   _handlePosition(pos) {
     const point = {
       lat: pos.coords.latitude,
@@ -65,8 +87,10 @@ const Tracker = {
       timestamp: pos.timestamp,
     };
 
+    // 정확도가 낮은 위치 정보는 무시
     if (point.accuracy > MAX_ACCURACY_M) return;
 
+    // 최소 이동 거리 필터 적용
     if (this.route.length > 0) {
       const last = this.route[this.route.length - 1];
       const dist = this.haversine(last.lat, last.lng, point.lat, point.lng);
@@ -77,6 +101,10 @@ const Tracker = {
     if (this.onPositionUpdate) this.onPositionUpdate(point, this.route);
   },
 
+  /**
+   * 위치 오류 처리
+   * @param {object} err - 오류 객체
+   */
   _handleError(err) {
     const messages = {
       1: '위치 접근 권한이 거부되었습니다. 브라우저 설정에서 허용해주세요.',
@@ -86,7 +114,14 @@ const Tracker = {
     if (this.onError) this.onError(messages[err.code] || '알 수 없는 오류');
   },
 
-  // Haversine 공식: 두 좌표 사이의 거리(m)
+  /**
+   * Haversine 공식: 두 좌표 사이의 거리(m) 계산
+   * @param {number} lat1 - 첫 번째 지점 위도
+   * @param {number} lng1 - 첫 번째 지점 경도
+   * @param {number} lat2 - 두 번째 지점 위도
+   * @param {number} lng2 - 두 번째 지점 경도
+   * @returns {number} 두 지점 사이의 거리 (미터)
+   */
   haversine(lat1, lng1, lat2, lng2) {
     const toRad = (x) => (x * Math.PI) / 180;
     const dLat = toRad(lat2 - lat1);
@@ -97,7 +132,11 @@ const Tracker = {
     return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   },
 
-  // 경로 배열에서 총 이동 거리(m) 계산
+  /**
+   * 경로 배열에서 총 이동 거리(m) 계산
+   * @param {array} route - 경로 배열
+   * @returns {number} 총 이동 거리 (미터)
+   */
   calcTotalDistance(route) {
     let total = 0;
     for (let i = 1; i < route.length; i++) {
@@ -109,11 +148,21 @@ const Tracker = {
     return total;
   },
 
+  /**
+   * 거리 값을 사람이 읽기 쉬운 형식으로 변환
+   * @param {number} meters - 거리 (미터)
+   * @returns {string} 형식화된 거리 문자열
+   */
   formatDistance(meters) {
     if (meters < 1000) return `${Math.round(meters)}m`;
     return `${(meters / 1000).toFixed(2)}km`;
   },
 
+  /**
+   * 시간 값을 사람이 읽기 쉬운 형식으로 변환
+   * @param {number} ms - 시간 (밀리초)
+   * @returns {string} 형식화된 시간 문자열
+   */
   formatDuration(ms) {
     const s = Math.floor(ms / 1000);
     const h = Math.floor(s / 3600);
@@ -124,7 +173,10 @@ const Tracker = {
     return `${sec}초`;
   },
 
-  // 현재 위치 1회 가져오기
+  /**
+   * 현재 위치 1회 가져오기
+   * @returns {Promise<object>} 현재 위치 좌표 {lat, lng}
+   */
   getCurrentPosition() {
     return new Promise((resolve, reject) => {
       navigator.geolocation.getCurrentPosition(
